@@ -7,7 +7,8 @@ import { getSettings } from './lib/settings';
 
 const PF_HOST = /^portfolio\./;
 // Эти адреса общие для всех доменов - их не переписываем
-const SHARED = /^\/(api|media|audio|_astro|_image|portfolio|ru\/portfolio)(\/|$)|^\/favicon\.|^\/img\/|^\/(sitemap\.xml|robots\.txt)$/;
+// (в том числе файлы подтверждения Яндекс Вебмастера и Google)
+const SHARED = /^\/(api|media|audio|_astro|_image|portfolio|ru\/portfolio)(\/|$)|^\/(favicon[.-]|apple-touch-icon)|^\/img\/|^\/(sitemap\.xml|robots\.txt)$|^\/(yandex_|google)[\w-]+\.html$/;
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const path = ctx.url.pathname;
