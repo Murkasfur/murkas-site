@@ -58,7 +58,8 @@ export type Project = {
   /** блоки страницы проекта; пустые не показываются */
   problem?: L;
   did?: { title: L; text: L }[];
-  process?: { intro?: L; steps: { caption: L; photo?: string }[] };
+  /** about - подпись к картинке процесса в окне просмотра */
+  process?: { intro?: L; steps: { caption: L; photo?: string; about?: L }[] };
   result?: { title: L; text: L }[];
 };
 
@@ -576,9 +577,9 @@ export const projects: Project[] = [
         ru: 'От сценариев к библиотеке компонентов и к коду, который совпадает с ней 1:1. Только у карточки «Сейчас» 9 правил по приоритету: ручной статус, ивенты, сон, дни конов, праздники двух стран, пары и погода.',
       },
       steps: [
-        { caption: { en: 'User flows: 7 scenarios', ru: 'Сценарии: 7 потоков' }, photo: '/portfolio/murkas-net/process-flow.webp' },
-        { caption: { en: 'Components and states', ru: 'Компоненты и состояния' }, photo: '/portfolio/murkas-net/process-components.webp' },
-        { caption: { en: 'Upload dialog on the live site', ru: 'Окно загрузки на живом сайте' }, photo: '/portfolio/murkas-net/process-upload.webp' },
+        { caption: { en: 'User flows: 7 scenarios', ru: 'Сценарии: 7 потоков' }, photo: '/portfolio/murkas-net/process-flow.webp', about: { en: 'Seven scenarios mapped before any screen: a guest uploads photos, I moderate them in Telegram, a guest browses the site, I set the vibe track, the "Now" card picks a status by 9 priority rules, an artist draws a character, and what changed for returning guests.', ru: 'Семь сценариев до первого экрана: гость загружает фото, я модерирую их в Telegram, гость смотрит сайт, я ставлю трек в плеер, карточка «Сейчас» выбирает статус по 9 правилам, художник рисует персонажа и что нового видит вернувшийся гость.' } },
+        { caption: { en: 'Components and states', ru: 'Компоненты и состояния' }, photo: '/portfolio/murkas-net/process-components.webp', about: { en: 'Part of the Murkas M3 Kit: every state of the vinyl player, event cards and status chips, the links dialog, the settings sheet and the art-rules cards. The site code uses the same names and tokens.', ru: 'Часть Murkas M3 Kit: все состояния винилового плеера, карточки ивентов и чипы статусов, окно со ссылками, шторка настроек и карточки правил для художников. В коде сайта те же названия и токены.' } },
+        { caption: { en: 'Upload dialog on the live site', ru: 'Окно загрузки на живом сайте' }, photo: '/portfolio/murkas-net/process-upload.webp', about: { en: 'The live upload dialog: drop photos or paste with Ctrl+V, pick the event, credit the photographer, add one caption or one per photo. Turnstile runs in the background, and location data is removed before anything leaves the browser.', ru: 'Живое окно загрузки: перетащить фото или вставить через Ctrl+V, выбрать ивент, указать фотографа, одну подпись на всех или каждой свою. Turnstile работает в фоне, а геоданные удаляются ещё в браузере.' } },
       ],
     },
     result: [
@@ -595,8 +596,8 @@ export const projects: Project[] = [
       ru: 'Единый вход для Minecraft-сообщества UniMice: регистрация, вход, двухфакторка, согласие сервиса и личный кабинет.',
     },
     description: {
-      en: 'UI/UX for UNIMICE ID - one account for every UniMice service. I designed the whole auth system in Figma: 39 desktop screens, 40 mobile screens, every card state and a flow with notes for the developers who build it in Svelte. The interface is in Russian because the community speaks Russian.',
-      ru: 'UI/UX для UNIMICE ID - один аккаунт для всех сервисов UniMice. Я спроектировал в Figma всю систему входа: 39 экранов для десктопа, 40 для телефона, все состояния карточек и флоу с заметками для разработчиков, которые собирают его на Svelte. Интерфейс на русском, потому что сообщество русскоязычное.',
+      en: 'UI/UX for UNIMICE ID - one account for every UniMice service. I designed the whole auth system in Figma: 39 desktop screens, 40 mobile screens, every card state and a flow with notes for the developers who build it in Svelte. The product itself is in Russian for a Russian-speaking community - the screens here are an English version I made for this portfolio.',
+      ru: 'UI/UX для UNIMICE ID - один аккаунт для всех сервисов UniMice. Я спроектировал в Figma всю систему входа: 39 экранов для десктопа, 40 для телефона, все состояния карточек и флоу с заметками для разработчиков, которые собирают его на Svelte. Сам продукт на русском, потому что сообщество русскоязычное, а здесь показана английская версия экранов, которую я сделал для портфолио.',
     },
     when: { en: 'Oct - Nov 2026', ru: 'октябрь - ноябрь 2026' },
     sort: '2026-10',
@@ -619,7 +620,7 @@ export const projects: Project[] = [
         title: { en: 'Service consent', ru: 'Согласие сервиса' },
         caption: {
           en: 'The key screen of SSO: a service asks for access. The service name, logo and domain always show, the user sees exactly what data is shared and can switch account. "Allow" and "Deny" are the same width so neither is a trap.',
-          ru: 'Главный экран SSO: сервис просит доступ. Название, логотип и домен сервиса видны всегда, пользователь видит, какие данные передаются, и может сменить аккаунт. «Разрешить» и «Отказать» одной ширины, чтобы ни одна не была ловушкой.',
+          ru: 'Главный экран SSO: сервис просит доступ. Название, логотип и домен сервиса видны всегда, пользователь видит, какие данные передаются, и может сменить аккаунт. «Allow» и «Deny» одной ширины, чтобы ни одна не была ловушкой.',
         },
         made: 'Nov 2026',
         figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=1-2',
@@ -732,9 +733,9 @@ export const projects: Project[] = [
         ru: 'Сначала логика, потом карточки, потом полные экраны. Флоу карточек стал для команды единым источником правды: каждый экран, каждая стрелка и заметка для фронта под каждой карточкой.',
       },
       steps: [
-        { caption: { en: 'User flow', ru: 'Сценарии' }, photo: '/portfolio/unimice-id/process-flow.webp' },
-        { caption: { en: 'Sign-up card: all states', ru: 'Карточка регистрации: все состояния' }, photo: '/portfolio/unimice-id/process-states.webp' },
-        { caption: { en: 'Card flow with dev notes', ru: 'Флоу карточек с заметками' }, photo: '/portfolio/unimice-id/process-cards.webp' },
+        { caption: { en: 'User flow', ru: 'Сценарии' }, photo: '/portfolio/unimice-id/process-flow.webp', about: { en: 'The whole path from "Sign in with UNIMICE ID" on a third-party service: signed in or not, sign-up with an email code, sign-in with optional MFA, password reset, consent with allow and deny, and everything in the account dashboard.', ru: 'Весь путь от кнопки «Войти через UNIMICE ID» на стороннем сервисе: залогинен или нет, регистрация с кодом на почту, вход с MFA, восстановление пароля, согласие с разрешением и отказом и всё, что есть в кабинете.' } },
+        { caption: { en: 'Sign-up card: all states', ru: 'Карточка регистрации: все состояния' }, photo: '/portfolio/unimice-id/process-states.webp', about: { en: 'One card, every state: empty, terms not accepted, typing with the strength meter, errors with messages, warning, success, then the email code and a wrong code.', ru: 'Одна карточка во всех состояниях: пустая, без согласия с условиями, ввод с индикатором сложности, ошибки с текстами, предупреждение, успех, потом код на почту и неверный код.' } },
+        { caption: { en: 'Card flow with dev notes', ru: 'Флоу карточек с заметками' }, photo: '/portfolio/unimice-id/process-cards.webp', about: { en: 'The handoff file: every card connected by arrows, a note for the frontend under each one, a page of animation and accessibility rules, and a separate row of states and errors.', ru: 'Файл для передачи в разработку: все карточки связаны стрелками, под каждой заметка для фронта, отдельная страница правил анимаций и доступности и ряд состояний и ошибок.' } },
       ],
     },
     result: [

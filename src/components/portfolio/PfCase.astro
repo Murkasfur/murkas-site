@@ -31,6 +31,15 @@ const gallery = p
       photos: photos.map((ph) => ({ src: ph.src ?? null, title: tx(ph.title, lang), caption: tx(ph.caption, lang), made: tx(ph.made, lang), figma: ph.figma ?? null })),
     })
   : '';
+// Картинки процесса открываются в том же окне просмотра, но своей отдельной лентой
+const procGallery = p?.process
+  ? JSON.stringify({
+      project: `${p.title} · ${t.processL}`,
+      href: null,
+      figma: p.figma ?? null,
+      photos: p.process.steps.map((s) => ({ src: s.photo ?? null, title: tx(s.caption, lang), caption: tx(s.about, lang), made: '', figma: null })),
+    })
+  : '';
 ---
 
 {
@@ -122,13 +131,22 @@ const gallery = p
           </section>
         )}
         {p.process && (
-          <section class="pf-block">
+          <section class="pf-block" data-gallery={procGallery}>
             <h2 class="pf-block__h">{t.processL}</h2>
             <div class="pf-block__body">
               {p.process.intro && <p class="muted">{tx(p.process.intro, lang)}</p>}
               <ul class="pf-proc">
-                {p.process.steps.map((s) => (
-                  <li><PfShot photo={{ src: s.photo }} alt={tx(s.caption, lang)} /><span>{tx(s.caption, lang)}</span></li>
+                {p.process.steps.map((s, i) => (
+                  <li>
+                    {s.photo ? (
+                      <button type="button" class="pf-proc__open" data-open-photo={i} data-cursor-dot aria-label={`${t.fullSize}: ${tx(s.caption, lang)}`}>
+                        <PfShot photo={{ src: s.photo }} alt={tx(s.caption, lang)} />
+                      </button>
+                    ) : (
+                      <PfShot photo={{ src: s.photo }} alt={tx(s.caption, lang)} />
+                    )}
+                    <span>{tx(s.caption, lang)}</span>
+                  </li>
                 ))}
               </ul>
             </div>
