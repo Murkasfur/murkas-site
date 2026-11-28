@@ -36,6 +36,14 @@ const shownHere = Astro.originPathname ?? Astro.url.pathname;
 const swap = (p: string) => (p.startsWith('/ru') ? p.replace(/^\/ru/, '') || '/' : p === '/' ? '/ru' : `/ru${p}`);
 const langHref = shownHere !== Astro.url.pathname ? swap(shownHere) : otherHref;
 
+// Главный адрес страницы для поисковиков: портфолио живёт на portfolio.murkas.net,
+// а копия на murkas.net/portfolio не должна считаться дублем
+const PF_ORIGIN = 'https://portfolio.murkas.net';
+const pfRest = Astro.url.pathname.replace(/^(\/ru)?\/portfolio/, '') || '/';
+const canonEn = PF_ORIGIN + pfRest;
+const canonRu = PF_ORIGIN + (pfRest === '/' ? '/ru' : `/ru${pfRest}`);
+const canonical = lang === 'ru' ? canonRu : canonEn;
+
 const path = Astro.url.pathname;
 const nav = [
   { id: 'work', label: t.work, href: href('/projects'), icon: 'work', current: path.endsWith('/projects') },
@@ -57,6 +65,10 @@ const themes = ['watermelon', 'light'] as const;
     {(noindex || settings.maintenance) && <meta name="robots" content="noindex" />}
     <meta property="og:title" content={title} />
     {description && <meta property="og:description" content={description} />}
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang="en" href={canonEn} />
+    <link rel="alternate" hreflang="ru" href={canonRu} />
+    <link rel="alternate" hreflang="x-default" href={canonEn} />
     <title>{title}</title>
     <script is:inline>
       (function () {
