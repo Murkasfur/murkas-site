@@ -417,82 +417,330 @@ export const projects: Project[] = [
   {
     slug: 'murkas-net',
     title: 'murkas.net',
-    short: { en: 'Personal site with a Material 3 design system, moderated photo gallery and a Telegram bot.', ru: 'Личный сайт с дизайн-системой на Material 3, модерируемой галереей и Telegram-ботом.' },
+    short: {
+      en: 'My fursona site and portfolio: a Material 3 design system, a photo gallery moderated from Telegram, events, characters and fursuits.',
+      ru: 'Сайт моей фурсоны и портфолио: дизайн-система на Material 3, галерея с модерацией из Telegram, ивенты, персонажи и фурсьюты.',
+    },
     description: {
-      en: 'A personal site for my fursona: a Material 3 design system, a moderated photo gallery and a Telegram bot that runs it all - from events to the "now" status.',
-      ru: 'Личный сайт моей фурсоны: дизайн-система на Material 3, модерируемая галерея и Telegram-бот, который управляет всем - от ивентов до статуса «сейчас».',
+      en: 'A personal site for my fursona Arbyss that also hosts this portfolio. I designed it in Figma on my own Material 3 kit and built it end to end: Astro pages rendered on Cloudflare Workers, a D1 database, R2 storage and a Telegram bot that runs everything - photo moderation, events, the "Now" status and the track in the player.',
+      ru: 'Личный сайт моей фурсоны Arbyss, на котором живёт и это портфолио. Я спроектировал его в Figma на своём ките Material 3 и сделал целиком сам: страницы на Astro рендерятся на Cloudflare Workers, база D1, хранилище R2 и Telegram-бот, который управляет всем - модерацией фото, ивентами, статусом «Сейчас» и треком в плеере.',
     },
     when: { en: 'Nov 2026 - now', ru: 'ноябрь 2026 - сейчас' },
     sort: '2026-11',
     year: '2026',
     roles: ['design', 'frontend', 'backend', 'full'],
-    roleText: { en: 'Solo: design & development', ru: 'Один: дизайн и разработка' },
-    stackShort: 'Astro · Cloudflare · TS',
-    tags: ['Figma', 'Material 3', 'Design system', 'Astro', 'TypeScript', 'SSR', 'Cloudflare Workers', 'D1 (SQLite)', 'R2', 'KV', 'Telegram Bot API', 'i18n RU/EN', 'Image resizing', 'Turnstile'],
+    roleText: { en: 'Solo: research, design, frontend, backend, bot', ru: 'Один: исследование, дизайн, фронтенд, бэкенд, бот' },
+    stackShort: 'Figma · Astro · Cloudflare · TS',
+    tags: ['Figma', 'Material 3', 'Design system', 'User flows', 'Astro', 'TypeScript', 'SSR', 'Cloudflare Workers', 'D1 (SQLite)', 'R2', 'KV', 'Telegram Bot API', 'i18n RU/EN', 'Image resizing', 'Turnstile', 'Accessibility'],
     metrics: [
-      { value: '10k+', label: { en: 'lines of code', ru: 'строк кода' } },
-      { value: '7', label: { en: 'pages', ru: 'страниц' } },
-      { value: '16', label: { en: 'bot commands', ru: 'команд бота' } },
-      { value: '2', label: { en: 'languages', ru: 'языка' } },
+      { value: '7', label: { en: 'site sections', ru: 'разделов сайта' } },
+      { value: '18', label: { en: 'bot commands', ru: 'команд бота' } },
+      { value: '150+', label: { en: 'photos from guests', ru: 'фото от гостей' } },
+      { value: '2', label: { en: 'languages, 2 themes', ru: 'языка и 2 темы' } },
     ],
     live: 'https://murkas.net',
+    figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-2',
     featured: true,
-    mainPhotos: 3,
+    mainPhotos: 4,
     photos: [
-      { src: '/portfolio/murkas-net/home.webp', title: { en: 'Home', ru: 'Главная' }, caption: { en: 'Hero card, "my vibe now" player with my own tracks, live status with weather.', ru: 'Карточка-приветствие, плеер «мой вайб сейчас» со своими треками, живой статус с погодой.' }, made: 'Nov 2026' },
-      { src: '/portfolio/murkas-net/events.webp', title: { en: 'Where to meet me', ru: 'Где встретить' }, caption: { en: 'Events calendar the bot keeps up to date.', ru: 'Календарь ивентов, который обновляет бот.' }, made: 'Nov 2026' },
-      { src: '/portfolio/murkas-net/home-light.webp', title: { en: 'Light theme', ru: 'Светлая тема' }, caption: { en: 'Same tokens, light mode.', ru: 'Те же токены, светлый режим.' }, made: 'Nov 2026' },
-      { src: '/portfolio/murkas-net/mobile.webp', title: { en: 'On a phone', ru: 'На телефоне' }, made: 'Nov 2026' },
+      {
+        src: '/portfolio/murkas-net/home.webp',
+        title: { en: 'Home', ru: 'Главная' },
+        caption: {
+          en: 'A bento home page: the "Hi, this is" card, a vinyl player with the track of the moment, socials, a live "Now" card with Toronto weather, the latest fursuit photos and the next event.',
+          ru: 'Главная в стиле бенто: карточка «Привет, это», виниловый плеер с треком момента, соцсети, живая карточка «Сейчас» с погодой в Торонто, свежие фото в фурсьюте и ближайший ивент.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-14',
+      },
+      {
+        src: '/portfolio/murkas-net/events.webp',
+        title: { en: 'Where to find me', ru: 'Где встретить' },
+        caption: {
+          en: 'Events by year with search and filters (cons, meets, local), a countdown to the next one and stats. Each event shows which suit I wore and the photos guests uploaded.',
+          ru: 'Ивенты по годам с поиском и фильтрами (коны, миты, локальные), обратный отсчёт до ближайшего и статистика. У каждого ивента видно, в каком костюме я был, и фото, которые загрузили гости.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-16',
+      },
+      {
+        src: '/portfolio/murkas-net/photos.webp',
+        title: { en: 'Photos', ru: 'Фото' },
+        caption: {
+          en: 'A gallery of 150+ photos with search, character and category chips, photographer and year filters, sorting and an upload tile for guests.',
+          ru: 'Галерея на 150+ фото: поиск, чипы по персонажу и категории, фильтры по фотографу и году, сортировка и плитка загрузки для гостей.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-17',
+      },
+      {
+        src: '/portfolio/murkas-net/home-light.webp',
+        title: { en: 'Light theme', ru: 'Светлая тема' },
+        caption: {
+          en: 'The same layout in the light theme. Colors come from Material 3 tokens exported from Figma, so both themes stay in sync.',
+          ru: 'Та же главная в светлой теме. Цвета берутся из токенов Material 3, выгруженных из Figma, поэтому обе темы всегда совпадают.',
+        },
+        made: 'Nov 2026',
+      },
+      {
+        src: '/portfolio/murkas-net/characters.webp',
+        title: { en: 'Characters', ru: 'Персонажи' },
+        caption: {
+          en: 'Each character gets its own color theme: the watermelon manokit Arbyss in green, the red panda Murkas in warm brown.',
+          ru: 'У каждого персонажа своя цветовая тема: арбузный манокит Arbyss в зелёном, красная панда Муркас в тёплом коричневом.',
+        },
+        made: 'Nov 2026',
+      },
+      {
+        src: '/portfolio/murkas-net/character.webp',
+        title: { en: 'Character page', ru: 'Страница персонажа' },
+        caption: {
+          en: 'Lore, species, pronouns and looks, a downloadable ref, a palette with copyable HEX codes and rules for artists - everything an artist needs to draw him.',
+          ru: 'Описание, вид, местоимения и образы, реф для скачивания, палитра с копированием HEX и правила для художников - всё, что нужно, чтобы нарисовать персонажа.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-19',
+      },
+      {
+        src: '/portfolio/murkas-net/mobile.webp',
+        title: { en: 'On a phone', ru: 'На телефоне' },
+        caption: {
+          en: 'The bento grid folds into one column, the top bar turns into a menu. Every screen was designed for 390 px as well.',
+          ru: 'Бенто-сетка складывается в одну колонку, верхняя панель превращается в меню. Каждый экран отдельно нарисован и под 390 px.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-15',
+      },
+      {
+        src: '/portfolio/murkas-net/portfolio.webp',
+        title: { en: 'This portfolio', ru: 'Это портфолио' },
+        caption: {
+          en: 'The portfolio lives in the same repo and on its own subdomain. The hero compares a Figma frame with the live component, and the Inspect mode works like Figma Dev Mode right on the page.',
+          ru: 'Портфолио живёт в том же репозитории и на своём поддомене. В шапке сравнение фрейма из Figma с живым компонентом, а режим Inspect работает как Dev Mode в Figma прямо на странице.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-21',
+      },
     ],
     problem: {
-      en: 'I wanted one place for my fursona: who I am, where to meet me, photos from cons. Photos come from other people, so I needed a way to accept uploads safely and approve them without opening an admin panel.',
-      ru: 'Хотелось одно место для моей фурсоны: кто я, где меня встретить, фото с конвентов. Фото присылают другие люди, поэтому нужен был способ безопасно принимать загрузки и одобрять их без админки.',
+      en: 'I wanted one place for my fursona: who I am, where to meet me, photos from cons and refs for artists. Most photos are taken by other people, so the site had to accept uploads from strangers safely, strip location data, and let me approve each photo from my phone - without a separate admin panel. It also had to work in two languages, load fast and cost nothing to host.',
+      ru: 'Хотелось одно место для моей фурсоны: кто я, где меня встретить, фото с конов и рефы для художников. Большую часть фото снимают другие люди, поэтому сайт должен безопасно принимать загрузки от незнакомцев, вырезать геоданные и давать мне одобрять каждое фото с телефона - без отдельной админки. И всё это на двух языках, быстро и бесплатно по хостингу.',
     },
     did: [
-      { title: { en: 'Design system', ru: 'Дизайн-система' }, text: { en: 'Built a Material 3 kit in Figma: tokens, components, light and dark themes.', ru: 'Собрал M3-кит в Figma: токены, компоненты, светлая и тёмная темы.' } },
-      { title: { en: 'Frontend', ru: 'Фронтенд' }, text: { en: 'Astro SSR pages, bilingual RU/EN, custom player, gallery with filters.', ru: 'SSR-страницы на Astro, RU/EN, свой плеер, галерея с фильтрами.' } },
-      { title: { en: 'Backend', ru: 'Бэкенд' }, text: { en: 'Cloudflare Workers, D1 database, R2 storage, image resizing on the edge.', ru: 'Cloudflare Workers, база D1, хранилище R2, ресайз картинок на edge.' } },
-      { title: { en: 'Telegram bot', ru: 'Telegram-бот' }, text: { en: 'Moderation, events, live status and site settings - all from a chat.', ru: 'Модерация, ивенты, живой статус и настройки сайта - всё из чата.' } },
+      {
+        title: { en: 'Research and flows', ru: 'Исследование и сценарии' },
+        text: {
+          en: 'Mapped 7 user flows in Figma: a guest uploads photos, I moderate them in Telegram, an artist draws a character, the "Now" card picks a status, and more.',
+          ru: 'Расписал в Figma 7 сценариев: гость загружает фото, я модерирую их в Telegram, художник рисует персонажа, карточка «Сейчас» выбирает статус и другие.',
+        },
+      },
+      {
+        title: { en: 'Design system', ru: 'Дизайн-система' },
+        text: {
+          en: 'Built the Murkas M3 Kit: color tokens with light and dark modes, the Rubik type scale, 38 icons and components with states - vinyl player, event card, status chips, upload dialog, settings sheet.',
+          ru: 'Собрал Murkas M3 Kit: цветовые токены со светлым и тёмным режимом, типографика на Rubik, 38 иконок и компоненты с состояниями - виниловый плеер, карточка ивента, чипы статусов, окно загрузки, шторка настроек.',
+        },
+      },
+      {
+        title: { en: 'Screens', ru: 'Экраны' },
+        text: {
+          en: 'Designed every page for desktop and 390 px mobile: home, events, photos, art, characters, fursuits, the photo viewer, 404 and maintenance pages.',
+          ru: 'Нарисовал все страницы для десктопа и для телефона 390 px: главная, ивенты, фото, арты, персонажи, фурсьюты, просмотр фото, 404 и заглушки.',
+        },
+      },
+      {
+        title: { en: 'Frontend', ru: 'Фронтенд' },
+        text: {
+          en: 'Astro with SSR and vanilla TypeScript, no heavy framework. RU/EN routes, themes set before first paint, a custom cursor, sounds, a "reduce motion" setting and a gallery with filters and a lightbox.',
+          ru: 'Astro с SSR и чистый TypeScript без тяжёлых фреймворков. Маршруты RU/EN, тема ставится до первой отрисовки, свой курсор, звуки, настройка «меньше анимаций» и галерея с фильтрами и окном просмотра.',
+        },
+      },
+      {
+        title: { en: 'Backend', ru: 'Бэкенд' },
+        text: {
+          en: 'Cloudflare Workers with D1 for events, media and people, R2 for files and KV for settings. Images are resized on the edge and cached. Uploads pass Turnstile, a per-IP daily limit, SHA-256 duplicate checks and EXIF stripping.',
+          ru: 'Cloudflare Workers: D1 для ивентов, медиа и людей, R2 для файлов, KV для настроек. Картинки ресайзятся на edge и кэшируются. Загрузки проходят Turnstile, дневной лимит на IP, проверку дублей по SHA-256 и очистку EXIF.',
+        },
+      },
+      {
+        title: { en: 'Telegram bot', ru: 'Telegram-бот' },
+        text: {
+          en: '18 commands instead of an admin panel: approve, blur or reject uploads, add events, set the "Now" status, swap the hero photo and the vibe track, close the site for maintenance.',
+          ru: '18 команд вместо админки: одобрить, заблюрить или отклонить загрузку, добавить ивент, поставить статус «Сейчас», сменить фото в шапке и трек в плеере, закрыть сайт на обслуживание.',
+        },
+      },
     ],
     process: {
-      intro: { en: 'From flows to a component library to code that matches it 1:1.', ru: 'От сценариев к библиотеке компонентов и к коду, который совпадает с ней 1:1.' },
+      intro: {
+        en: 'From user flows to a component library to code that matches it 1:1. The "Now" card alone has 9 priority rules: a manual status, events, sleep, con days, holidays in two countries, classes and the weather.',
+        ru: 'От сценариев к библиотеке компонентов и к коду, который совпадает с ней 1:1. Только у карточки «Сейчас» 9 правил по приоритету: ручной статус, ивенты, сон, дни конов, праздники двух стран, пары и погода.',
+      },
       steps: [
-        { caption: { en: 'User flow', ru: 'Сценарии' } },
-        { caption: { en: 'Design system', ru: 'Дизайн-система' } },
-        { caption: { en: 'Bot moderation', ru: 'Модерация в боте' } },
+        { caption: { en: 'User flows: 7 scenarios', ru: 'Сценарии: 7 потоков' }, photo: '/portfolio/murkas-net/process-flow.webp' },
+        { caption: { en: 'Components and states', ru: 'Компоненты и состояния' }, photo: '/portfolio/murkas-net/process-components.webp' },
+        { caption: { en: 'Upload dialog on the live site', ru: 'Окно загрузки на живом сайте' }, photo: '/portfolio/murkas-net/process-upload.webp' },
       ],
     },
     result: [
-      { title: { en: 'Live', ru: 'Работает' }, text: { en: 'murkas.net works in RU and EN', ru: 'murkas.net работает на RU и EN' } },
-      { title: { en: 'No admin panel', ru: 'Без админки' }, text: { en: 'everything runs from Telegram', ru: 'всё управляется из Telegram' } },
-      { title: { en: 'Edge-only', ru: 'Только edge' }, text: { en: 'no server to maintain', ru: 'никакого сервера на поддержке' } },
+      { title: { en: 'Live in RU and EN', ru: 'Работает на RU и EN' }, text: { en: 'murkas.net and portfolio.murkas.net from one codebase', ru: 'murkas.net и portfolio.murkas.net из одного кода' } },
+      { title: { en: 'No admin panel', ru: 'Без админки' }, text: { en: '150+ guest photos moderated straight from Telegram', ru: '150+ фото от гостей промодерированы прямо из Telegram' } },
+      { title: { en: 'Edge only', ru: 'Только edge' }, text: { en: 'no server to maintain, free to host', ru: 'никакого сервера на поддержке, хостинг бесплатный' } },
     ],
   },
   {
     slug: 'unimice-id',
     title: 'UNIMICE ID',
-    short: { en: 'Single sign-on for the UniMice project: sign-in, sign-up and account flows.', ru: 'Единый вход для проекта UniMice: вход, регистрация и управление аккаунтом.' },
-    description: {
-      en: 'UI/UX for UNIMICE ID - one account for every UniMice service: sign-in, sign-up, recovery and account settings.',
-      ru: 'UI/UX для UNIMICE ID - один аккаунт для всех сервисов UniMice: вход, регистрация, восстановление и настройки аккаунта.',
+    short: {
+      en: 'Single sign-on for the UniMice Minecraft community: sign-up, sign-in, two-factor auth, service consent and an account dashboard.',
+      ru: 'Единый вход для Minecraft-сообщества UniMice: регистрация, вход, двухфакторка, согласие сервиса и личный кабинет.',
     },
-    when: '2025',
-    sort: '2025-01',
-    year: '2025',
+    description: {
+      en: 'UI/UX for UNIMICE ID - one account for every UniMice service. I designed the whole auth system in Figma: 39 desktop screens, 40 mobile screens, every card state and a flow with notes for the developers who build it in Svelte. The interface is in Russian because the community speaks Russian.',
+      ru: 'UI/UX для UNIMICE ID - один аккаунт для всех сервисов UniMice. Я спроектировал в Figma всю систему входа: 39 экранов для десктопа, 40 для телефона, все состояния карточек и флоу с заметками для разработчиков, которые собирают его на Svelte. Интерфейс на русском, потому что сообщество русскоязычное.',
+    },
+    when: { en: 'Oct - Nov 2026', ru: 'октябрь - ноябрь 2026' },
+    sort: '2026-10',
+    year: '2026',
     roles: ['design'],
-    roleText: { en: 'UI/UX designer', ru: 'UI/UX-дизайнер' },
+    roleText: { en: 'UI/UX designer, volunteer', ru: 'UI/UX-дизайнер, волонтёр' },
     stackShort: 'Figma',
-    tags: ['UI/UX', 'Figma', 'Design system', 'User flows', 'Prototyping'],
+    tags: ['UI/UX', 'Figma', 'SSO', 'OAuth', 'MFA / TOTP', 'User flows', 'Design system', 'Responsive', 'Dev handoff', 'Error states', 'Accessibility'],
+    metrics: [
+      { value: '39', label: { en: 'desktop screens', ru: 'экранов для десктопа' } },
+      { value: '40', label: { en: 'mobile screens', ru: 'экранов для телефона' } },
+      { value: '30+', label: { en: 'notes for developers', ru: 'заметок для фронта' } },
+    ],
+    figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=0-1',
     featured: true,
-    photos: [{}, {}, {}],
+    mainPhotos: 4,
+    photos: [
+      {
+        src: '/portfolio/unimice-id/consent.webp',
+        title: { en: 'Service consent', ru: 'Согласие сервиса' },
+        caption: {
+          en: 'The key screen of SSO: a service asks for access. The service name, logo and domain always show, the user sees exactly what data is shared and can switch account. "Allow" and "Deny" are the same width so neither is a trap.',
+          ru: 'Главный экран SSO: сервис просит доступ. Название, логотип и домен сервиса видны всегда, пользователь видит, какие данные передаются, и может сменить аккаунт. «Разрешить» и «Отказать» одной ширины, чтобы ни одна не была ловушкой.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=1-2',
+      },
+      {
+        src: '/portfolio/unimice-id/login.webp',
+        title: { en: 'Sign in', ru: 'Вход' },
+        caption: {
+          en: 'A glass card over a Minecraft-style solar system: the sun, planets and the Earth as blocks. The planets slowly sway, the Earth sits under the card and blurs through the glass.',
+          ru: 'Стеклянная карточка поверх солнечной системы в стиле Minecraft: солнце, планеты и Земля из блоков. Планеты медленно покачиваются, а Земля лежит под карточкой и размывается стеклом.',
+        },
+        made: 'Oct 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-3',
+      },
+      {
+        src: '/portfolio/unimice-id/register.webp',
+        title: { en: 'Sign up while typing', ru: 'Регистрация при вводе' },
+        caption: {
+          en: 'A 4-step password strength bar with a live checklist, a tooltip with Minecraft nickname rules, and the button stays off until the terms are accepted.',
+          ru: 'Индикатор сложности пароля из 4 сегментов с живым чек-листом, тултип с правилами ника Minecraft, а кнопка неактивна, пока не приняты условия.',
+        },
+        made: 'Oct 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-4',
+      },
+      {
+        src: '/portfolio/unimice-id/mobile.webp',
+        title: { en: 'On a phone', ru: 'На телефоне' },
+        caption: {
+          en: 'Sign in, consent and the dashboard at 390 px. On mobile the card becomes a bottom sheet over the scene, so the brand mood stays and the form is in thumb reach.',
+          ru: 'Вход, согласие и кабинет на 390 px. На телефоне карточка становится нижним листом поверх сцены: атмосфера бренда остаётся, а форма под большим пальцем.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-8',
+      },
+      {
+        src: '/portfolio/unimice-id/security.webp',
+        title: { en: 'Dashboard: security', ru: 'Кабинет: безопасность' },
+        caption: {
+          en: 'Password, email codes, authenticator app, backup codes and active sessions in one list with status on the right. Each row opens its own page instead of a modal, so every step has a link and works with the back button.',
+          ru: 'Пароль, коды на почту, приложение-аутентификатор, резервные коды и активные сеансы одним списком со статусом справа. Каждая строка открывает свою страницу вместо модалки, поэтому у каждого шага есть ссылка и работает кнопка «Назад».',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-5',
+      },
+      {
+        src: '/portfolio/unimice-id/totp.webp',
+        title: { en: 'Authenticator setup', ru: 'Настройка аутентификатора' },
+        caption: {
+          en: 'Two clear steps: scan the QR code or copy the key, then enter the 6-digit code. On a phone the QR turns into an "Open in app" button. After that the user must save and check backup codes before leaving.',
+          ru: 'Два понятных шага: отсканировать QR или скопировать ключ, потом ввести 6-значный код. На телефоне вместо QR кнопка «Открыть в приложении». Дальше нужно сохранить и проверить резервные коды, только потом можно уйти с экрана.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-6',
+      },
+      {
+        src: '/portfolio/unimice-id/sessions.webp',
+        title: { en: 'Active sessions', ru: 'Активные сеансы' },
+        caption: {
+          en: 'Browser, device, city and last activity. The current device is marked and can not be ended, others ask for confirmation right in the row.',
+          ru: 'Браузер, устройство, город и время активности. Текущее устройство отмечено и не завершается, остальные просят подтверждение прямо в строке.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-7',
+      },
+    ],
     problem: {
-      en: 'UniMice has several services, and each had its own login. The team asked for one account and one clear set of flows for all of them.',
-      ru: 'У UniMice несколько сервисов, и в каждом был свой вход. Команда попросила один аккаунт и понятные сценарии для всех.',
+      en: 'UniMice is a non-commercial Minecraft community with several services, and each one had its own login. The team asked for one account for all of them: a single sign-on that any service can plug into, with two-factor auth, account recovery and a place to manage linked Discord and Microsoft accounts. Most players are not developers, so security had to feel simple, not scary.',
+      ru: 'UniMice - некоммерческое Minecraft-сообщество с несколькими сервисами, и в каждом был свой вход. Команда попросила один аккаунт на всё: единый вход, который может подключить любой сервис, с двухфакторкой, восстановлением доступа и местом, где управлять привязками Discord и Microsoft. Большинство игроков не разработчики, поэтому безопасность должна ощущаться простой, а не страшной.',
     },
     did: [
-      { title: { en: 'User flows', ru: 'Сценарии' }, text: { en: 'Sign-in, sign-up, password recovery and linking services.', ru: 'Вход, регистрация, восстановление пароля и подключение сервисов.' } },
-      { title: { en: 'UI', ru: 'Интерфейс' }, text: { en: 'Screens and states for web, including errors and empty states.', ru: 'Экраны и состояния для веба, включая ошибки и пустые состояния.' } },
-      { title: { en: 'Design system', ru: 'Дизайн-система' }, text: { en: 'Components the developers can reuse across services.', ru: 'Компоненты, которые разработчики переиспользуют во всех сервисах.' } },
+      {
+        title: { en: 'User flows', ru: 'Сценарии' },
+        text: {
+          en: 'Mapped the whole path from "Sign in with UNIMICE ID" on a third-party service: already signed in or not, sign-up with an email code, sign-in with optional MFA, password recovery, consent with allow and deny, and the dashboard.',
+          ru: 'Расписал весь путь от кнопки «Войти через UNIMICE ID» на стороннем сервисе: залогинен или нет, регистрация с кодом на почту, вход с MFA, восстановление пароля, согласие с разрешением и отказом и личный кабинет.',
+        },
+      },
+      {
+        title: { en: 'Screens for desktop and phone', ru: 'Экраны для десктопа и телефона' },
+        text: {
+          en: '39 desktop and 40 mobile screens: sign-up, sign-in, email and TOTP two-factor, backup codes, recovery, account chooser, consent, redirect, dashboard, linked accounts, connected services, sessions and account deletion.',
+          ru: '39 экранов для десктопа и 40 для телефона: регистрация, вход, двухфакторка по почте и TOTP, резервные коды, восстановление, выбор аккаунта, согласие, редирект, кабинет, привязки, подключённые сервисы, сеансы и удаление аккаунта.',
+        },
+      },
+      {
+        title: { en: 'Every state', ru: 'Все состояния' },
+        text: {
+          en: 'Each card has default, typing, warning, error and success states, plus edge cases: an expired code, a login locked for 15 minutes after 5 attempts, no network, a server error and an expired session.',
+          ru: 'У каждой карточки есть обычное состояние, ввод, предупреждение, ошибка и успех, плюс крайние случаи: истёкший код, блокировка входа на 15 минут после 5 попыток, нет сети, ошибка сервера и истёкшая сессия.',
+        },
+      },
+      {
+        title: { en: 'Handoff for developers', ru: 'Передача в разработку' },
+        text: {
+          en: 'A card flow with 30+ notes for the frontend: validation timing, browser autofill, code inputs that move focus and accept paste, one-time-code on phones, plus a page of animation rules with reduced-motion and keyboard support.',
+          ru: 'Флоу карточек с 30+ заметками для фронта: когда валидировать, автозаполнение браузера, ячейки кода с переходом фокуса и вставкой, one-time-code на телефоне, и отдельная страница правил анимаций с поддержкой уменьшения движения и клавиатуры.',
+        },
+      },
+      {
+        title: { en: 'Visual style', ru: 'Визуальный стиль' },
+        text: {
+          en: 'A dark space scene with block planets that ties the service to Minecraft, glass cards, the Exo 2 font and one orange accent for the main action on every screen.',
+          ru: 'Тёмная космическая сцена с планетами из блоков, которая связывает сервис с Minecraft, стеклянные карточки, шрифт Exo 2 и один оранжевый акцент для главного действия на каждом экране.',
+        },
+      },
+    ],
+    process: {
+      intro: {
+        en: 'First the logic, then the cards, then the full screens. The card flow became the single source of truth for the team: every screen, every arrow and a note for the frontend under each card.',
+        ru: 'Сначала логика, потом карточки, потом полные экраны. Флоу карточек стал для команды единым источником правды: каждый экран, каждая стрелка и заметка для фронта под каждой карточкой.',
+      },
+      steps: [
+        { caption: { en: 'User flow', ru: 'Сценарии' }, photo: '/portfolio/unimice-id/process-flow.webp' },
+        { caption: { en: 'Sign-up card: all states', ru: 'Карточка регистрации: все состояния' }, photo: '/portfolio/unimice-id/process-states.webp' },
+        { caption: { en: 'Card flow with dev notes', ru: 'Флоу карточек с заметками' }, photo: '/portfolio/unimice-id/process-cards.webp' },
+      ],
+    },
+    result: [
+      { title: { en: 'Done', ru: 'Готово' }, text: { en: 'the full design was handed to the team in November 2026', ru: 'весь макет передан команде в ноябре 2026' } },
+      { title: { en: 'One account', ru: 'Один аккаунт' }, text: { en: 'for every UniMice service, with 2FA and linked Discord and Microsoft', ru: 'для всех сервисов UniMice, с 2FA и привязкой Discord и Microsoft' } },
+      { title: { en: 'Ready to build', ru: 'Готово к вёрстке' }, text: { en: 'every state and edge case is drawn and described', ru: 'все состояния и крайние случаи нарисованы и описаны' } },
     ],
   },
   {
