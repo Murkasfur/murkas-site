@@ -3,7 +3,7 @@
 //   murkas.net            -> фурри-страницы + персонажи и образы из базы
 //   portfolio.murkas.net  -> главная портфолио, проекты, цены и каждый кейс
 // Каждая страница идёт в двух языках (en и /ru) со ссылками друг на друга (hreflang).
-// Страницы в статусе wip и весь сайт в maintenance в карту не попадают - у них noindex.
+// Страницы фурри-сайта в статусе wip и весь сайт в maintenance в карту не попадают - у них noindex.
 import type { APIRoute } from 'astro';
 import { pages } from '../data/site';
 import { defaultSettings } from '../lib/settings-core';
@@ -35,10 +35,9 @@ export const GET: APIRoute = async ({ url, locals }) => {
   const paths: string[] = [];
   if (!settings.maintenance) {
     if (onPf) {
-      if (live('portfolio')) {
-        const { projects } = await getPortfolio();
-        paths.push('/', '/projects', '/pricing', ...projects.map((p) => `/${p.slug}`));
-      }
+      // Портфолио открыто всегда (PfLayout не смотрит на статус страницы), поэтому и в карту идёт всегда
+      const { projects } = await getPortfolio();
+      paths.push('/', '/projects', '/pricing', ...projects.map((p) => `/${p.slug}`));
     } else {
       // Портфолио не дублируем: оно живёт на portfolio.murkas.net
       for (const p of pages) if (p.key !== 'portfolio' && live(p.key)) paths.push(p.path);
