@@ -415,6 +415,162 @@ export const finder = {
 };
 
 export const projects: Project[] = [
+   {
+    slug: 'unimice-id',
+    title: 'UNIMICE ID',
+    short: {
+      en: 'Single sign-on for the UniMice Minecraft community: sign-up, sign-in, two-factor auth, service consent and an account dashboard.',
+      ru: 'Единый вход для Minecraft-сообщества UniMice: регистрация, вход, двухфакторка, согласие сервиса и личный кабинет.',
+    },
+    description: {
+      en: 'UI/UX for UNIMICE ID - one account for every UniMice service. I designed the whole auth system in Figma: 39 desktop screens, 40 mobile screens, every card state and a flow with notes for the developers who build it in Svelte. The product itself is in Russian for a Russian-speaking community - the screens here are an English version I made for this portfolio.',
+      ru: 'UI/UX для UNIMICE ID - один аккаунт для всех сервисов UniMice. Я спроектировал в Figma всю систему входа: 39 экранов для десктопа, 40 для телефона, все состояния карточек и флоу с заметками для разработчиков, которые собирают его на Svelte. Сам продукт на русском, потому что сообщество русскоязычное, а здесь показана английская версия экранов, которую я сделал для портфолио.',
+    },
+    when: { en: 'Oct - Nov 2026', ru: 'октябрь - ноябрь 2026' },
+    sort: '2026-10',
+    year: '2026',
+    roles: ['design'],
+    roleText: { en: 'UI/UX designer, volunteer', ru: 'UI/UX-дизайнер, волонтёр' },
+    stackShort: 'Figma',
+    tags: ['UI/UX', 'Figma', 'SSO', 'OAuth', 'MFA / TOTP', 'User flows', 'Design system', 'Responsive', 'Dev handoff', 'Error states', 'Accessibility'],
+    metrics: [
+      { value: '39', label: { en: 'desktop screens', ru: 'экранов для десктопа' } },
+      { value: '40', label: { en: 'mobile screens', ru: 'экранов для телефона' } },
+      { value: '30+', label: { en: 'notes for developers', ru: 'заметок для фронта' } },
+    ],
+    figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=0-1',
+    featured: true,
+    mainPhotos: 4,
+    photos: [
+      {
+        src: '/portfolio/unimice-id/consent.webp',
+        title: { en: 'Service consent', ru: 'Согласие сервиса' },
+        caption: {
+          en: 'The key screen of SSO: a service asks for access. The service name, logo and domain always show, the user sees exactly what data is shared and can switch account. "Allow" and "Deny" are the same width so neither is a trap.',
+          ru: 'Главный экран SSO: сервис просит доступ. Название, логотип и домен сервиса видны всегда, пользователь видит, какие данные передаются, и может сменить аккаунт. «Allow» и «Deny» одной ширины, чтобы ни одна не была ловушкой.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=1-2',
+      },
+      {
+        src: '/portfolio/unimice-id/login.webp',
+        title: { en: 'Sign in', ru: 'Вход' },
+        caption: {
+          en: 'A glass card over a Minecraft-style solar system: the sun, planets and the Earth as blocks. The planets slowly sway, the Earth sits under the card and blurs through the glass.',
+          ru: 'Стеклянная карточка поверх солнечной системы в стиле Minecraft: солнце, планеты и Земля из блоков. Планеты медленно покачиваются, а Земля лежит под карточкой и размывается стеклом.',
+        },
+        made: 'Oct 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-3',
+      },
+      {
+        src: '/portfolio/unimice-id/register.webp',
+        title: { en: 'Sign up while typing', ru: 'Регистрация при вводе' },
+        caption: {
+          en: 'A 4-step password strength bar with a live checklist, a tooltip with Minecraft nickname rules, and the button stays off until the terms are accepted.',
+          ru: 'Индикатор сложности пароля из 4 сегментов с живым чек-листом, тултип с правилами ника Minecraft, а кнопка неактивна, пока не приняты условия.',
+        },
+        made: 'Oct 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-4',
+      },
+      {
+        src: '/portfolio/unimice-id/mobile.webp',
+        title: { en: 'On a phone', ru: 'На телефоне' },
+        caption: {
+          en: 'Sign in, consent and the dashboard at 390 px. On mobile the card becomes a bottom sheet over the scene, so the brand mood stays and the form is in thumb reach.',
+          ru: 'Вход, согласие и кабинет на 390 px. На телефоне карточка становится нижним листом поверх сцены: атмосфера бренда остаётся, а форма под большим пальцем.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-8',
+      },
+      {
+        src: '/portfolio/unimice-id/security.webp',
+        title: { en: 'Dashboard: security', ru: 'Кабинет: безопасность' },
+        caption: {
+          en: 'Password, email codes, authenticator app, backup codes and active sessions in one list with status on the right. Each row opens its own page instead of a modal, so every step has a link and works with the back button.',
+          ru: 'Пароль, коды на почту, приложение-аутентификатор, резервные коды и активные сеансы одним списком со статусом справа. Каждая строка открывает свою страницу вместо модалки, поэтому у каждого шага есть ссылка и работает кнопка «Назад».',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-5',
+      },
+      {
+        src: '/portfolio/unimice-id/totp.webp',
+        title: { en: 'Authenticator setup', ru: 'Настройка аутентификатора' },
+        caption: {
+          en: 'Two clear steps: scan the QR code or copy the key, then enter the 6-digit code. On a phone the QR turns into an "Open in app" button. After that the user must save and check backup codes before leaving.',
+          ru: 'Два понятных шага: отсканировать QR или скопировать ключ, потом ввести 6-значный код. На телефоне вместо QR кнопка «Открыть в приложении». Дальше нужно сохранить и проверить резервные коды, только потом можно уйти с экрана.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-6',
+      },
+      {
+        src: '/portfolio/unimice-id/sessions.webp',
+        title: { en: 'Active sessions', ru: 'Активные сеансы' },
+        caption: {
+          en: 'Browser, device, city and last activity. The current device is marked and can not be ended, others ask for confirmation right in the row.',
+          ru: 'Браузер, устройство, город и время активности. Текущее устройство отмечено и не завершается, остальные просят подтверждение прямо в строке.',
+        },
+        made: 'Nov 2026',
+        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-7',
+      },
+    ],
+    problem: {
+      en: 'UniMice is a non-commercial Minecraft community with several services, and each one had its own login. The team asked for one account for all of them: a single sign-on that any service can plug into, with two-factor auth, account recovery and a place to manage linked Discord and Microsoft accounts. Most players are not developers, so security had to feel simple, not scary.',
+      ru: 'UniMice - некоммерческое Minecraft-сообщество с несколькими сервисами, и в каждом был свой вход. Команда попросила один аккаунт на всё: единый вход, который может подключить любой сервис, с двухфакторкой, восстановлением доступа и местом, где управлять привязками Discord и Microsoft. Большинство игроков не разработчики, поэтому безопасность должна ощущаться простой, а не страшной.',
+    },
+    did: [
+      {
+        title: { en: 'User flows', ru: 'Сценарии' },
+        text: {
+          en: 'Mapped the whole path from "Sign in with UNIMICE ID" on a third-party service: already signed in or not, sign-up with an email code, sign-in with optional MFA, password recovery, consent with allow and deny, and the dashboard.',
+          ru: 'Расписал весь путь от кнопки «Войти через UNIMICE ID» на стороннем сервисе: залогинен или нет, регистрация с кодом на почту, вход с MFA, восстановление пароля, согласие с разрешением и отказом и личный кабинет.',
+        },
+      },
+      {
+        title: { en: 'Screens for desktop and phone', ru: 'Экраны для десктопа и телефона' },
+        text: {
+          en: '39 desktop and 40 mobile screens: sign-up, sign-in, email and TOTP two-factor, backup codes, recovery, account chooser, consent, redirect, dashboard, linked accounts, connected services, sessions and account deletion.',
+          ru: '39 экранов для десктопа и 40 для телефона: регистрация, вход, двухфакторка по почте и TOTP, резервные коды, восстановление, выбор аккаунта, согласие, редирект, кабинет, привязки, подключённые сервисы, сеансы и удаление аккаунта.',
+        },
+      },
+      {
+        title: { en: 'Every state', ru: 'Все состояния' },
+        text: {
+          en: 'Each card has default, typing, warning, error and success states, plus edge cases: an expired code, a login locked for 15 minutes after 5 attempts, no network, a server error and an expired session.',
+          ru: 'У каждой карточки есть обычное состояние, ввод, предупреждение, ошибка и успех, плюс крайние случаи: истёкший код, блокировка входа на 15 минут после 5 попыток, нет сети, ошибка сервера и истёкшая сессия.',
+        },
+      },
+      {
+        title: { en: 'Handoff for developers', ru: 'Передача в разработку' },
+        text: {
+          en: 'A card flow with 30+ notes for the frontend: validation timing, browser autofill, code inputs that move focus and accept paste, one-time-code on phones, plus a page of animation rules with reduced-motion and keyboard support.',
+          ru: 'Флоу карточек с 30+ заметками для фронта: когда валидировать, автозаполнение браузера, ячейки кода с переходом фокуса и вставкой, one-time-code на телефоне, и отдельная страница правил анимаций с поддержкой уменьшения движения и клавиатуры.',
+        },
+      },
+      {
+        title: { en: 'Visual style', ru: 'Визуальный стиль' },
+        text: {
+          en: 'A dark space scene with block planets that ties the service to Minecraft, glass cards, the Exo 2 font and one orange accent for the main action on every screen.',
+          ru: 'Тёмная космическая сцена с планетами из блоков, которая связывает сервис с Minecraft, стеклянные карточки, шрифт Exo 2 и один оранжевый акцент для главного действия на каждом экране.',
+        },
+      },
+    ],
+    process: {
+      intro: {
+        en: 'First the logic, then the cards, then the full screens. The card flow became the single source of truth for the team: every screen, every arrow and a note for the frontend under each card.',
+        ru: 'Сначала логика, потом карточки, потом полные экраны. Флоу карточек стал для команды единым источником правды: каждый экран, каждая стрелка и заметка для фронта под каждой карточкой.',
+      },
+      steps: [
+        { caption: { en: 'User flow', ru: 'Сценарии' }, photo: '/portfolio/unimice-id/process-flow.webp', about: { en: 'The whole path from "Sign in with UNIMICE ID" on a third-party service: signed in or not, sign-up with an email code, sign-in with optional MFA, password reset, consent with allow and deny, and everything in the account dashboard.', ru: 'Весь путь от кнопки «Войти через UNIMICE ID» на стороннем сервисе: залогинен или нет, регистрация с кодом на почту, вход с MFA, восстановление пароля, согласие с разрешением и отказом и всё, что есть в кабинете.' } },
+        { caption: { en: 'Sign-up card: all states', ru: 'Карточка регистрации: все состояния' }, photo: '/portfolio/unimice-id/process-states.webp', about: { en: 'One card, every state: empty, terms not accepted, typing with the strength meter, errors with messages, warning, success, then the email code and a wrong code.', ru: 'Одна карточка во всех состояниях: пустая, без согласия с условиями, ввод с индикатором сложности, ошибки с текстами, предупреждение, успех, потом код на почту и неверный код.' } },
+        { caption: { en: 'Card flow with dev notes', ru: 'Флоу карточек с заметками' }, photo: '/portfolio/unimice-id/process-cards.webp', about: { en: 'The handoff file: every card connected by arrows, a note for the frontend under each one, a page of animation and accessibility rules, and a separate row of states and errors.', ru: 'Файл для передачи в разработку: все карточки связаны стрелками, под каждой заметка для фронта, отдельная страница правил анимаций и доступности и ряд состояний и ошибок.' } },
+      ],
+    },
+    result: [
+      { title: { en: 'Done', ru: 'Готово' }, text: { en: 'the full design was handed to the team in November 2026', ru: 'весь макет передан команде в ноябре 2026' } },
+      { title: { en: 'One account', ru: 'Один аккаунт' }, text: { en: 'for every UniMice service, with 2FA and linked Discord and Microsoft', ru: 'для всех сервисов UniMice, с 2FA и привязкой Discord и Microsoft' } },
+      { title: { en: 'Ready to build', ru: 'Готово к вёрстке' }, text: { en: 'every state and edge case is drawn and described', ru: 'все состояния и крайние случаи нарисованы и описаны' } },
+    ],
+  },
   {
     slug: 'murkas-net',
     title: 'murkas.net',
@@ -586,162 +742,6 @@ export const projects: Project[] = [
       { title: { en: 'Live in RU and EN', ru: 'Работает на RU и EN' }, text: { en: 'murkas.net and portfolio.murkas.net from one codebase', ru: 'murkas.net и portfolio.murkas.net из одного кода' } },
       { title: { en: 'No admin panel', ru: 'Без админки' }, text: { en: '150+ guest photos moderated straight from Telegram', ru: '150+ фото от гостей промодерированы прямо из Telegram' } },
       { title: { en: 'Edge only', ru: 'Только edge' }, text: { en: 'no server to maintain, free to host', ru: 'никакого сервера на поддержке, хостинг бесплатный' } },
-    ],
-  },
-  {
-    slug: 'unimice-id',
-    title: 'UNIMICE ID',
-    short: {
-      en: 'Single sign-on for the UniMice Minecraft community: sign-up, sign-in, two-factor auth, service consent and an account dashboard.',
-      ru: 'Единый вход для Minecraft-сообщества UniMice: регистрация, вход, двухфакторка, согласие сервиса и личный кабинет.',
-    },
-    description: {
-      en: 'UI/UX for UNIMICE ID - one account for every UniMice service. I designed the whole auth system in Figma: 39 desktop screens, 40 mobile screens, every card state and a flow with notes for the developers who build it in Svelte. The product itself is in Russian for a Russian-speaking community - the screens here are an English version I made for this portfolio.',
-      ru: 'UI/UX для UNIMICE ID - один аккаунт для всех сервисов UniMice. Я спроектировал в Figma всю систему входа: 39 экранов для десктопа, 40 для телефона, все состояния карточек и флоу с заметками для разработчиков, которые собирают его на Svelte. Сам продукт на русском, потому что сообщество русскоязычное, а здесь показана английская версия экранов, которую я сделал для портфолио.',
-    },
-    when: { en: 'Oct - Nov 2026', ru: 'октябрь - ноябрь 2026' },
-    sort: '2026-10',
-    year: '2026',
-    roles: ['design'],
-    roleText: { en: 'UI/UX designer, volunteer', ru: 'UI/UX-дизайнер, волонтёр' },
-    stackShort: 'Figma',
-    tags: ['UI/UX', 'Figma', 'SSO', 'OAuth', 'MFA / TOTP', 'User flows', 'Design system', 'Responsive', 'Dev handoff', 'Error states', 'Accessibility'],
-    metrics: [
-      { value: '39', label: { en: 'desktop screens', ru: 'экранов для десктопа' } },
-      { value: '40', label: { en: 'mobile screens', ru: 'экранов для телефона' } },
-      { value: '30+', label: { en: 'notes for developers', ru: 'заметок для фронта' } },
-    ],
-    figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=0-1',
-    featured: true,
-    mainPhotos: 4,
-    photos: [
-      {
-        src: '/portfolio/unimice-id/consent.webp',
-        title: { en: 'Service consent', ru: 'Согласие сервиса' },
-        caption: {
-          en: 'The key screen of SSO: a service asks for access. The service name, logo and domain always show, the user sees exactly what data is shared and can switch account. "Allow" and "Deny" are the same width so neither is a trap.',
-          ru: 'Главный экран SSO: сервис просит доступ. Название, логотип и домен сервиса видны всегда, пользователь видит, какие данные передаются, и может сменить аккаунт. «Allow» и «Deny» одной ширины, чтобы ни одна не была ловушкой.',
-        },
-        made: 'Nov 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=1-2',
-      },
-      {
-        src: '/portfolio/unimice-id/login.webp',
-        title: { en: 'Sign in', ru: 'Вход' },
-        caption: {
-          en: 'A glass card over a Minecraft-style solar system: the sun, planets and the Earth as blocks. The planets slowly sway, the Earth sits under the card and blurs through the glass.',
-          ru: 'Стеклянная карточка поверх солнечной системы в стиле Minecraft: солнце, планеты и Земля из блоков. Планеты медленно покачиваются, а Земля лежит под карточкой и размывается стеклом.',
-        },
-        made: 'Oct 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-3',
-      },
-      {
-        src: '/portfolio/unimice-id/register.webp',
-        title: { en: 'Sign up while typing', ru: 'Регистрация при вводе' },
-        caption: {
-          en: 'A 4-step password strength bar with a live checklist, a tooltip with Minecraft nickname rules, and the button stays off until the terms are accepted.',
-          ru: 'Индикатор сложности пароля из 4 сегментов с живым чек-листом, тултип с правилами ника Minecraft, а кнопка неактивна, пока не приняты условия.',
-        },
-        made: 'Oct 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-4',
-      },
-      {
-        src: '/portfolio/unimice-id/mobile.webp',
-        title: { en: 'On a phone', ru: 'На телефоне' },
-        caption: {
-          en: 'Sign in, consent and the dashboard at 390 px. On mobile the card becomes a bottom sheet over the scene, so the brand mood stays and the form is in thumb reach.',
-          ru: 'Вход, согласие и кабинет на 390 px. На телефоне карточка становится нижним листом поверх сцены: атмосфера бренда остаётся, а форма под большим пальцем.',
-        },
-        made: 'Nov 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-8',
-      },
-      {
-        src: '/portfolio/unimice-id/security.webp',
-        title: { en: 'Dashboard: security', ru: 'Кабинет: безопасность' },
-        caption: {
-          en: 'Password, email codes, authenticator app, backup codes and active sessions in one list with status on the right. Each row opens its own page instead of a modal, so every step has a link and works with the back button.',
-          ru: 'Пароль, коды на почту, приложение-аутентификатор, резервные коды и активные сеансы одним списком со статусом справа. Каждая строка открывает свою страницу вместо модалки, поэтому у каждого шага есть ссылка и работает кнопка «Назад».',
-        },
-        made: 'Nov 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-5',
-      },
-      {
-        src: '/portfolio/unimice-id/totp.webp',
-        title: { en: 'Authenticator setup', ru: 'Настройка аутентификатора' },
-        caption: {
-          en: 'Two clear steps: scan the QR code or copy the key, then enter the 6-digit code. On a phone the QR turns into an "Open in app" button. After that the user must save and check backup codes before leaving.',
-          ru: 'Два понятных шага: отсканировать QR или скопировать ключ, потом ввести 6-значный код. На телефоне вместо QR кнопка «Открыть в приложении». Дальше нужно сохранить и проверить резервные коды, только потом можно уйти с экрана.',
-        },
-        made: 'Nov 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-6',
-      },
-      {
-        src: '/portfolio/unimice-id/sessions.webp',
-        title: { en: 'Active sessions', ru: 'Активные сеансы' },
-        caption: {
-          en: 'Browser, device, city and last activity. The current device is marked and can not be ended, others ask for confirmation right in the row.',
-          ru: 'Браузер, устройство, город и время активности. Текущее устройство отмечено и не завершается, остальные просят подтверждение прямо в строке.',
-        },
-        made: 'Nov 2026',
-        figma: 'https://www.figma.com/design/MpTVKIBCgo7sRQage0iN38?node-id=2-7',
-      },
-    ],
-    problem: {
-      en: 'UniMice is a non-commercial Minecraft community with several services, and each one had its own login. The team asked for one account for all of them: a single sign-on that any service can plug into, with two-factor auth, account recovery and a place to manage linked Discord and Microsoft accounts. Most players are not developers, so security had to feel simple, not scary.',
-      ru: 'UniMice - некоммерческое Minecraft-сообщество с несколькими сервисами, и в каждом был свой вход. Команда попросила один аккаунт на всё: единый вход, который может подключить любой сервис, с двухфакторкой, восстановлением доступа и местом, где управлять привязками Discord и Microsoft. Большинство игроков не разработчики, поэтому безопасность должна ощущаться простой, а не страшной.',
-    },
-    did: [
-      {
-        title: { en: 'User flows', ru: 'Сценарии' },
-        text: {
-          en: 'Mapped the whole path from "Sign in with UNIMICE ID" on a third-party service: already signed in or not, sign-up with an email code, sign-in with optional MFA, password recovery, consent with allow and deny, and the dashboard.',
-          ru: 'Расписал весь путь от кнопки «Войти через UNIMICE ID» на стороннем сервисе: залогинен или нет, регистрация с кодом на почту, вход с MFA, восстановление пароля, согласие с разрешением и отказом и личный кабинет.',
-        },
-      },
-      {
-        title: { en: 'Screens for desktop and phone', ru: 'Экраны для десктопа и телефона' },
-        text: {
-          en: '39 desktop and 40 mobile screens: sign-up, sign-in, email and TOTP two-factor, backup codes, recovery, account chooser, consent, redirect, dashboard, linked accounts, connected services, sessions and account deletion.',
-          ru: '39 экранов для десктопа и 40 для телефона: регистрация, вход, двухфакторка по почте и TOTP, резервные коды, восстановление, выбор аккаунта, согласие, редирект, кабинет, привязки, подключённые сервисы, сеансы и удаление аккаунта.',
-        },
-      },
-      {
-        title: { en: 'Every state', ru: 'Все состояния' },
-        text: {
-          en: 'Each card has default, typing, warning, error and success states, plus edge cases: an expired code, a login locked for 15 minutes after 5 attempts, no network, a server error and an expired session.',
-          ru: 'У каждой карточки есть обычное состояние, ввод, предупреждение, ошибка и успех, плюс крайние случаи: истёкший код, блокировка входа на 15 минут после 5 попыток, нет сети, ошибка сервера и истёкшая сессия.',
-        },
-      },
-      {
-        title: { en: 'Handoff for developers', ru: 'Передача в разработку' },
-        text: {
-          en: 'A card flow with 30+ notes for the frontend: validation timing, browser autofill, code inputs that move focus and accept paste, one-time-code on phones, plus a page of animation rules with reduced-motion and keyboard support.',
-          ru: 'Флоу карточек с 30+ заметками для фронта: когда валидировать, автозаполнение браузера, ячейки кода с переходом фокуса и вставкой, one-time-code на телефоне, и отдельная страница правил анимаций с поддержкой уменьшения движения и клавиатуры.',
-        },
-      },
-      {
-        title: { en: 'Visual style', ru: 'Визуальный стиль' },
-        text: {
-          en: 'A dark space scene with block planets that ties the service to Minecraft, glass cards, the Exo 2 font and one orange accent for the main action on every screen.',
-          ru: 'Тёмная космическая сцена с планетами из блоков, которая связывает сервис с Minecraft, стеклянные карточки, шрифт Exo 2 и один оранжевый акцент для главного действия на каждом экране.',
-        },
-      },
-    ],
-    process: {
-      intro: {
-        en: 'First the logic, then the cards, then the full screens. The card flow became the single source of truth for the team: every screen, every arrow and a note for the frontend under each card.',
-        ru: 'Сначала логика, потом карточки, потом полные экраны. Флоу карточек стал для команды единым источником правды: каждый экран, каждая стрелка и заметка для фронта под каждой карточкой.',
-      },
-      steps: [
-        { caption: { en: 'User flow', ru: 'Сценарии' }, photo: '/portfolio/unimice-id/process-flow.webp', about: { en: 'The whole path from "Sign in with UNIMICE ID" on a third-party service: signed in or not, sign-up with an email code, sign-in with optional MFA, password reset, consent with allow and deny, and everything in the account dashboard.', ru: 'Весь путь от кнопки «Войти через UNIMICE ID» на стороннем сервисе: залогинен или нет, регистрация с кодом на почту, вход с MFA, восстановление пароля, согласие с разрешением и отказом и всё, что есть в кабинете.' } },
-        { caption: { en: 'Sign-up card: all states', ru: 'Карточка регистрации: все состояния' }, photo: '/portfolio/unimice-id/process-states.webp', about: { en: 'One card, every state: empty, terms not accepted, typing with the strength meter, errors with messages, warning, success, then the email code and a wrong code.', ru: 'Одна карточка во всех состояниях: пустая, без согласия с условиями, ввод с индикатором сложности, ошибки с текстами, предупреждение, успех, потом код на почту и неверный код.' } },
-        { caption: { en: 'Card flow with dev notes', ru: 'Флоу карточек с заметками' }, photo: '/portfolio/unimice-id/process-cards.webp', about: { en: 'The handoff file: every card connected by arrows, a note for the frontend under each one, a page of animation and accessibility rules, and a separate row of states and errors.', ru: 'Файл для передачи в разработку: все карточки связаны стрелками, под каждой заметка для фронта, отдельная страница правил анимаций и доступности и ряд состояний и ошибок.' } },
-      ],
-    },
-    result: [
-      { title: { en: 'Done', ru: 'Готово' }, text: { en: 'the full design was handed to the team in November 2026', ru: 'весь макет передан команде в ноябре 2026' } },
-      { title: { en: 'One account', ru: 'Один аккаунт' }, text: { en: 'for every UniMice service, with 2FA and linked Discord and Microsoft', ru: 'для всех сервисов UniMice, с 2FA и привязкой Discord и Microsoft' } },
-      { title: { en: 'Ready to build', ru: 'Готово к вёрстке' }, text: { en: 'every state and edge case is drawn and described', ru: 'все состояния и крайние случаи нарисованы и описаны' } },
     ],
   },
 ];
