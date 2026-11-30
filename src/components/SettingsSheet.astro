@@ -88,6 +88,7 @@ const modes = [
 
 <script>
   import { openDialog, closeDialog, bindDialog } from '../scripts/dialog';
+  import { bindClickSounds, toggle } from '../scripts/sfx';
 
   const KEY = 'murkas-theme';
   const REOPEN = 'murkas-settings-open';
@@ -151,29 +152,14 @@ const modes = [
     },
   );
 
-  // Звуки: короткий «бип» при клике по кнопкам и ссылкам (Web Audio, без файлов)
-  let ctx: AudioContext | null = null;
+  // Звуки: короткий щелчок при нажатии кнопок и ссылок (Web Audio, без файлов) - src/scripts/sfx.ts
   const soundOn = () => read().sound === 'on';
-  bindSwitch('[data-sound-switch]', soundOn, (on) => save({ sound: on ? 'on' : 'off' }));
-  const beep = (freq = 880) => {
-    try {
-      ctx ??= new AudioContext();
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.value = freq;
-      g.gain.setValueAtTime(0.06, ctx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
-      o.connect(g).connect(ctx.destination);
-      o.start();
-      o.stop(ctx.currentTime + 0.09);
-    } catch {}
-  };
-  document.addEventListener('click', (e) => {
-    if (!soundOn()) return;
-    const el = e.target instanceof Element ? e.target.closest('a, button, [role="switch"]') : null;
-    if (el) beep(el.getAttribute('aria-checked') === 'false' ? 660 : 880);
+  bindSwitch('[data-sound-switch]', soundOn, (on) => {
+    save({ sound: on ? 'on' : 'off' });
+    // сразу дать услышать, как звучит (pointerdown был ещё при выключенном звуке)
+    if (on) toggle(true);
   });
+  bindClickSounds();
 
   // «Не нажимать»: всё равно нажали - переключатель отпрыгивает обратно
   const nope = sheet?.querySelector<HTMLElement>('[data-nope-switch]');

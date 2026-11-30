@@ -195,6 +195,7 @@ const tiles = await homeTiles((Astro.locals.settings ?? defaultSettings()).home,
 </Page>
 
 <script>
+    import { scratchStart, scratchMove, scratchEnd } from '../../scripts/sfx';
   // Телефон (вариант «Профиль»): «Сейчас», «Мой вайб» и «Где встретить» - лента со свайпом под шапкой.
   // Карточки переносим, а не копируем: обработчики (часы, звук) остаются на месте.
   {
@@ -283,8 +284,10 @@ const tiles = await homeTiles((Astro.locals.settings ?? defaultSettings()).home,
         disc.setPointerCapture(e.pointerId);
         disc.classList.add('is-scratching');
         if (drag.wasPlaying) audio.pause();
+        scratchStart();
       }
       drag.rot += d;
+      scratchMove(d);
       vinyl.style.transform = `rotate(${drag.rot}deg)`;
       drag.target = Math.min(audio.duration - 0.25, Math.max(0, drag.start + (drag.moved / 360) * SEC_PER_TURN));
       if (!raf) raf = requestAnimationFrame(flush);
@@ -296,6 +299,7 @@ const tiles = await homeTiles((Astro.locals.settings ?? defaultSettings()).home,
       if (!disc.classList.contains('is-scratching')) return;
       cancelAnimationFrame(raf);
       raf = 0;
+      scratchEnd();
       audio.currentTime = d.target;
       dragged = e.type === 'pointerup';
       disc.classList.remove('is-scratching');
