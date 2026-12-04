@@ -44,4 +44,15 @@ export const hiddenPages: HiddenPage[] = [
     dest: { ru: 'Где я был', en: "Where I've been", fr: 'Où je suis allé', zh: '我去过的地方' },
     fact: { ru: '194 страны', en: '194 countries' },
   },
+  {
+    path: '/wishlist',
+    no: 'MK003',
+    code: 'FTR',
+    gate: 'A3',
+    seat: '03F',
+    zone: '3',
+    time: '04:10',
+    dest: { ru: 'Хочу в будущем', en: 'Future wishlist', fr: 'Mes envies pour le futur', zh: '未来心愿' },
+    fact: { ru: 'Лента 3', en: 'Carousel 3' },
+  },
 ];
