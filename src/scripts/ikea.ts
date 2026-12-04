@@ -86,11 +86,13 @@ export function initIkea() {
     zoomControl: true,
     attributionControl: true,
     preferCanvas: true,
+    // Колесо мыши сразу приближает карту; шаг помельче, чтобы зум был плавнее
+    scrollWheelZoom: true,
+    wheelPxPerZoomLevel: 90,
+    zoomSnap: 0.5,
   });
   // Без флажка, который Leaflet ставит перед своим названием
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-  map.scrollWheelZoom.disable();
-  mapEl.addEventListener('click', () => map.scrollWheelZoom.enable(), { once: true });
 
   // Тайлы OpenStreetMap (открываются и из России). Тёмная тема - CSS-фильтром в ikea.css
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
