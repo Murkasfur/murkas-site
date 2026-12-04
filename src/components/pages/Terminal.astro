@@ -20,7 +20,6 @@ const T = {
     secret: 'Ты нашёл Терминал М. Никому не говори.',
     credits: 'Авторы фото',
     pilot: 'Murkas 000, взлёт разрешаю. Секретный рейс уже на табло!',
-    secretSoon: 'Посадка на секретный рейс скоро откроется',
     pass: 'Посадочный талон',
     name: 'Пассажир',
     flight: 'Рейс',
@@ -47,7 +46,6 @@ const T = {
     secret: 'You found Terminal M. Keep it a secret.',
     credits: 'Photo credits',
     pilot: 'Murkas 000, cleared for takeoff. The secret flight is on the board!',
-    secretSoon: 'Boarding for the secret flight opens soon',
     pass: 'Boarding pass',
     name: 'Passenger',
     flight: 'Flight',
@@ -115,7 +113,7 @@ const boardTime = (t: string) => {
 const plane = '/img/terminal/air-canada.webp';
 // На русской версии подписи на талоне двуязычные, как на настоящих; на английской только английские
 const lbl = (local: string, en: string) => (lang === 'ru' ? `${local} / ${en}` : en);
-const payload = JSON.stringify({ cycle, board: BOARD, hints: T.hints, pilot: T.pilot, secretSoon: T.secretSoon }).replace(/</g, '\\u003c');
+const payload = JSON.stringify({ cycle, board: BOARD, hints: T.hints, pilot: T.pilot, secretHref: localizePath('/crew', lang) }).replace(/</g, '\\u003c');
 ---
 
 <Layout lang={lang} title={`${T.title} · Murkas`} description={T.lead} immersive noindex>

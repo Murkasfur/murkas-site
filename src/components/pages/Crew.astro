@@ -1,0 +1,231 @@
+---
+// «Вне дома» (/crew, /ru/crew) - секретный рейс MK000 из Терминала М, в меню и на табло его нет.
+// Экипаж Murkas Air - друзья из Telegram-сообщества «Вне дома». На фото A320 (нос вверх)
+// каждый стоит на своём посту, по нажатию справа открывается карточка.
+// Правка как на /ikea: кнопка «Править» и тот же ключ IKEA_TOKEN. Разметка - lib/crew-view.ts.
+import Layout from '../Layout.astro';
+import Icon from '../Icon.astro';
+import { localizePath, type Lang } from '../../i18n/ui';
+import { getCrew } from '../../lib/crew';
+import { POSTS, stationsHtml, cardHtml, manifestHtml } from '../../lib/crew-view';
+import '../../styles/ikea.css';
+import '../../styles/terminal.css';
+import '../../styles/crew.css';
+
+// Сообщество: текст и ссылка на чат. Пусто = блок не показывается.
+const COMMUNITY = {
+  about: { ru: '', en: '' },
+  chat: '',
+};
+
+const { lang } = Astro.props as { lang: Lang };
+const cl = lang === 'ru' ? 'ru' : 'en';
+const crew = await getCrew();
+const selId = crew[0]?.id ?? '';
+
+const T = {
+  ru: {
+    title: 'Вне дома',
+    lead: 'Секретный рейс, на который не продают билеты. Экипаж у него один: мои друзья из Telegram-сообщества «Вне дома».',
+    badge: 'ТОЛЬКО ДЛЯ ЭКИПАЖА · CREW ONLY',
+    back: 'В Терминал М',
+    chat: 'Чат в Telegram',
+    hint: 'Нажми на члена экипажа, чтобы открыть его карточку. Пассажиров на этом рейсе нет, только экипаж.',
+    manifest: 'Список экипажа · Crew manifest',
+    join: 'Хочешь в экипаж? Сначала найди эту дверь ещё раз.',
+    credits: 'Самолёт: Adrian Pingstone (общественное достояние). Небо: Lance Vanlewen (CC BY-SA 4.0). Wikimedia Commons',
+    plane: 'Airbus A320, вид снизу, на нём посты экипажа',
+    edit: 'Править',
+    editOn: 'Режим правки',
+    add: '+ Новый член экипажа',
+    keyTitle: 'Ключ для правки',
+    keyText: 'Тот же ключ IKEA_TOKEN, что и для карты ИКЕА. Он сохранится в этом браузере.',
+    keyLabel: 'Ключ',
+    keySave: 'Войти',
+    cancel: 'Отмена',
+    keyBad: 'Ключ не подошёл',
+    saved: 'Сохранено',
+    saveFail: 'Не сохранилось, попробуй ещё раз',
+    removed: 'Списан на землю',
+    confirmDel: 'Списать на землю',
+    formAdd: 'Новый член экипажа',
+    formEdit: 'Изменить',
+    fName: 'Имя',
+    fPost: 'Пост',
+    fNoPost: 'Без поста (только в списке)',
+    fTaken: 'занят',
+    fRole: 'Должность',
+    fAbout: 'О себе',
+    fBase: 'База (код)',
+    fCity: 'Город',
+    fSkills: 'Допуски через запятую',
+    fNext: 'Следующий рейс (кон)',
+    fLink: 'Ссылка на имени',
+    fImg: 'Картинка (/img/crew/... или https://)',
+    fTall: 'Высокий (вытянутая аватарка и тряска)',
+    fEn: 'По-английски (необязательно)',
+    fSave: 'Сохранить',
+    fAddBtn: 'На борт',
+  },
+  en: {
+    title: 'Out of Home',
+    lead: 'A secret flight that sells no tickets. It has one crew: my friends from the Telegram community "Вне дома" (Out of Home).',
+    badge: 'CREW ONLY',
+    back: 'Back to Terminal M',
+    chat: 'Telegram chat',
+    hint: 'Tap a crew member to open their card. There are no passengers on this flight, only crew.',
+    manifest: 'Crew manifest',
+    join: 'Want to join the crew? Find this door again first.',
+    credits: 'Aircraft: Adrian Pingstone (public domain). Sky: Lance Vanlewen (CC BY-SA 4.0). Wikimedia Commons',
+    plane: 'Airbus A320 seen from below, with crew posts on it',
+    edit: 'Edit',
+    editOn: 'Edit mode',
+    add: '+ New crew member',
+    keyTitle: 'Key for editing',
+    keyText: 'The same IKEA_TOKEN key as the IKEA map. It stays saved in this browser.',
+    keyLabel: 'Key',
+    keySave: 'Sign in',
+    cancel: 'Cancel',
+    keyBad: 'Wrong key',
+    saved: 'Saved',
+    saveFail: 'Could not save, try again',
+    removed: 'Grounded',
+    confirmDel: 'Ground',
+    formAdd: 'New crew member',
+    formEdit: 'Edit',
+    fName: 'Name',
+    fPost: 'Post',
+    fNoPost: 'No post (manifest only)',
+    fTaken: 'taken',
+    fRole: 'Role',
+    fAbout: 'About',
+    fBase: 'Base (code)',
+    fCity: 'City',
+    fSkills: 'Skills, comma separated',
+    fNext: 'Next flight (con)',
+    fLink: 'Link on the name',
+    fImg: 'Picture (/img/crew/... or https://)',
+    fTall: 'Tall (stretched avatar and shaking)',
+    fEn: 'English version (optional)',
+    fSave: 'Save',
+    fAddBtn: 'On board',
+  },
+}[cl];
+
+const posts = Object.entries(POSTS).map(([k, p]) => ({ k, label: `${k} · ${p[cl]}` }));
+const strings = {
+  edit: T.edit, editOn: T.editOn, add: T.add, keyBad: T.keyBad, saved: T.saved, saveFail: T.saveFail, removed: T.removed,
+  confirmDel: T.confirmDel, formAdd: T.formAdd, formEdit: T.formEdit, fSave: T.fSave, fAddBtn: T.fAddBtn, fTaken: T.fTaken,
+};
+const payload = JSON.stringify({ lang: cl, crew, strings, selId }).replace(/</g, '\\u003c');
+const about = COMMUNITY.about[cl];
+---
+
+<Layout lang={lang} title={`${T.title} · Murkas`} description={T.lead} immersive noindex>
+  <div class="cr" id="cr">
+    <div class="tm-wrap cr-wrap">
+      <header class="cr-head">
+        <div class="cr-head__titles">
+          <a class="cr-back md-label-large" href={localizePath('/terminal', lang)}><Icon name="arrow_back" size={18} />{T.back}</a>
+          <div class="cr-sign"><span class="cr-tape" aria-hidden="true"></span><span class="cr-sign__r">{T.badge}</span><span class="cr-sign__k">MK000 · A320</span></div>
+          <h1 class="md-display-medium">{T.title}</h1>
+          <p class="md-body-large">{T.lead}</p>
+        </div>
+        <div class="cr-head__actions">
+          {COMMUNITY.chat && <a class="md-btn md-btn--filled" href={COMMUNITY.chat} target="_blank" rel="noopener">{T.chat}<Icon name="arrow_outward" size={18} /></a>}
+          <button type="button" class="md-btn cr-edit-btn" id="cr-edit" aria-pressed="false"><Icon name="tune" size={18} /><span>{T.edit}</span></button>
+        </div>
+      </header>
+
+      {about && <p class="cr-about md-body-large">{about}</p>}
+
+      <div class="cr-main">
+        <div class="cr-plane-col">
+          <section class="cr-plane" aria-label={T.plane}>
+            <div class="cr-plane__in" id="cr-plane">
+              <img class="cr-plane__img" src="/img/crew/plane.webp" alt="" width="1120" height="1250" />
+              <div id="cr-stations" set:html={stationsHtml(crew, selId)} />
+            </div>
+          </section>
+          <p class="cr-hint md-body-small">
+            {T.hint}
+            <span class="cr-info" tabindex="0" title={T.credits} aria-label={T.credits}>i</span>
+          </p>
+        </div>
+        <article class="cr-card" id="cr-card" aria-live="polite" set:html={cardHtml(crew.find((m) => m.id === selId), cl, false)} />
+      </div>
+
+      <section class="cr-manifest">
+        <h2 class="cr-lbl cr-lbl--light">{T.manifest}</h2>
+        <div class="cr-manifest__row">
+          <div class="cr-manifest__list" id="cr-manifest" set:html={manifestHtml(crew, selId)} />
+          <button type="button" class="cr-add" id="cr-add" hidden>{T.add}</button>
+        </div>
+      </section>
+
+      <p class="cr-join md-body-small">{T.join}</p>
+    </div>
+  </div>
+
+  <dialog class="dialog" id="cr-key-dialog">
+    <form class="dialog__inner" id="cr-key-form">
+      <div class="dialog__head">
+        <h2 class="md-headline-small">{T.keyTitle}</h2>
+        <button type="button" class="icon-btn" data-close aria-label={T.cancel}><Icon name="close" /></button>
+      </div>
+      <p class="md-body-medium muted">{T.keyText}</p>
+      <label class="ik-field">
+        <span class="md-label-medium">{T.keyLabel}</span>
+        <input id="cr-key" type="password" autocomplete="current-password" required minlength="16" />
+      </label>
+      <div class="dialog__actions">
+        <button type="button" class="md-btn md-btn--text" data-close>{T.cancel}</button>
+        <button type="submit" class="md-btn md-btn--filled">{T.keySave}</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="cr-form-dialog">
+    <form class="dialog__inner cr-form" id="cr-form">
+      <div class="dialog__head">
+        <h2 class="md-headline-small" id="cr-form-title">{T.formAdd}</h2>
+        <button type="button" class="icon-btn" data-close aria-label={T.cancel}><Icon name="close" /></button>
+      </div>
+      <input type="hidden" name="id" />
+      <label class="ik-field"><span class="md-label-medium">{T.fName}</span><input name="name" required maxlength="40" /></label>
+      <label class="ik-field"><span class="md-label-medium">{T.fPost}</span>
+        <select name="post" class="cr-select" id="cr-post">
+          <option value="">{T.fNoPost}</option>
+          {posts.map((p) => <option value={p.k} data-label={p.label}>{p.label}</option>)}
+        </select>
+      </label>
+      <label class="ik-field"><span class="md-label-medium">{T.fRole}</span><input name="role" maxlength="80" /></label>
+      <label class="ik-field"><span class="md-label-medium">{T.fAbout}</span><textarea name="about" rows="2" maxlength="400"></textarea></label>
+      <div class="cr-form__row">
+        <label class="ik-field"><span class="md-label-medium">{T.fBase}</span><input name="base" maxlength="3" class="cr-code" /></label>
+        <label class="ik-field"><span class="md-label-medium">{T.fCity}</span><input name="city" maxlength="40" /></label>
+      </div>
+      <label class="ik-field"><span class="md-label-medium">{T.fSkills}</span><input name="skills" maxlength="200" /></label>
+      <label class="ik-field"><span class="md-label-medium">{T.fNext}</span><input name="next" maxlength="40" /></label>
+      <label class="ik-field"><span class="md-label-medium">{T.fLink}</span><input name="link" type="url" maxlength="400" placeholder="https://" /></label>
+      <label class="ik-field"><span class="md-label-medium">{T.fImg}</span><input name="img" maxlength="400" /></label>
+      <label class="cr-check"><input type="checkbox" name="tall" value="true" /><span class="md-body-medium">{T.fTall}</span></label>
+      <details class="cr-form__en">
+        <summary class="md-label-large">{T.fEn}</summary>
+        <label class="ik-field"><span class="md-label-medium">Role</span><input name="roleEn" maxlength="80" /></label>
+        <label class="ik-field"><span class="md-label-medium">About</span><textarea name="aboutEn" rows="2" maxlength="400"></textarea></label>
+      </details>
+      <div class="dialog__actions">
+        <button type="button" class="md-btn md-btn--text" data-close>{T.cancel}</button>
+        <button type="submit" class="md-btn md-btn--filled" id="cr-form-submit">{T.fAddBtn}</button>
+      </div>
+    </form>
+  </dialog>
+</Layout>
+
+<script type="application/json" id="cr-data" set:html={payload} />
+
+<script>
+  import { initCrew } from '../../scripts/crew';
+  initCrew();
+</script>

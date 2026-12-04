@@ -1,6 +1,5 @@
 // Терминал М: часы и смена языков на табло, пасхалка с самолётом
 // и отрыв корешка у посадочного перед переходом.
-import { showSnackbar } from './snackbar';
 
 type BoardLang = 'ru' | 'en' | 'fr' | 'zh';
 type Board = Record<BoardLang, { title: string; cols: string[]; st: Record<string, string>; soon: string; secret: string }>;
@@ -9,7 +8,7 @@ type Data = {
   board: Board;
   hints: Record<Stage, string>;
   pilot: string;
-  secretSoon: string;
+  secretHref: string;
 };
 type Stage = 'idle' | 'spool1' | 'spool2' | 'takeoff' | 'back';
 
@@ -126,7 +125,8 @@ export function initTerminal() {
       setOpen(true);
     }, 1300);
   });
-  secret?.addEventListener('click', () => showSnackbar(data.secretSoon));
+  // Секретный рейс MK000 ведёт в комнату экипажа «Вне дома»
+  secret?.addEventListener('click', () => (location.href = data.secretHref));
 
   // ---------- Посадочные: корешок отрывается, потом переход ----------
   document.querySelectorAll<HTMLAnchorElement>('.tm-bp').forEach((bp) => {

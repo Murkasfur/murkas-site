@@ -1,0 +1,12 @@
+[
+  {"id": "murkas", "name": "Murkas", "post": "CPT", "role": "Командир воздушного судна · создатель сообщества", "roleEn": "Captain · community founder", "base": "YYZ", "city": "Торонто, Канада", "skills": ["Создатель", "Дизайн и код", "Фурсьютер"], "next": "FE27 → FW27 → AC27", "img": "/img/crew/murkas.webp"},
+  {"id": "teighto", "name": "Teighto", "post": "FO", "role": "Второй пилот · фурсьютер", "roleEn": "First officer · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/teighto.webp"},
+  {"id": "banan", "name": "Феня (Банан)", "post": "PUR", "role": "Старший бортпроводник · фурсьютер", "roleEn": "Purser · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/banan.webp"},
+  {"id": "smily", "name": "Smily", "post": "L1", "role": "Бортпроводник · фурсьютер", "roleEn": "Flight attendant · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/smily.webp"},
+  {"id": "axel", "name": "Axel", "post": "R1", "role": "Бортпроводник · фурсьютер", "roleEn": "Flight attendant · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/axel.webp"},
+  {"id": "fyr", "name": "Фыр-Фыр", "post": "OWL1", "role": "Бортфотограф · фурсьютер", "roleEn": "Flight photographer · fursuiter", "about": "Фоткает очень крутые фотки.", "aboutEn": "Takes really great photos.", "base": "MOW", "city": "Москва", "skills": ["Фотограф", "Фурсьютер", "Высокий"], "next": "DraCon V", "img": "/img/crew/fyr.webp", "tall": true},
+  {"id": "rami", "name": "Рами", "post": "OWR1", "role": "Бортпроводник · фурсьютер", "roleEn": "Flight attendant · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/rami.webp"},
+  {"id": "zodiac", "name": "ZØDIAC", "post": "L4", "role": "Бортпроводник · фурсьютер", "roleEn": "Flight attendant · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/zodiac.webp"},
+  {"id": "korti", "name": "Корти", "post": "R4", "role": "Бортпроводник · фурсьютер", "roleEn": "Flight attendant · fursuiter", "base": "MOW", "city": "Москва", "skills": ["Фурсьютер"], "img": "/img/crew/korti.webp"},
+  {"id": "freyny", "name": "Freyny", "post": "GLY", "role": "Бортпроводник на кухне · фурсьютер", "roleEn": "Galley attendant · fursuiter", "about": "Лисёнок.", "aboutEn": "A little fox.", "base": "KUL", "city": "Куала-Лумпур, Малайзия", "skills": ["Фурсьютер"], "img": "/img/crew/freyny.webp"}
+]
