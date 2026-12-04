@@ -1,13 +1,35 @@
 /* Терминал М (components/pages/Terminal.astro, scripts/terminal.ts) */
 
-/* Навбар сайта висит поверх неба на «стекле» */
-html.is-immersive .topbar-wrap { position: absolute; left: 0; right: 0; top: 0; z-index: 5; }
-html.is-immersive .topbar {
-  border-color: transparent;
+/* Навбар сайта висит поверх неба на «стекле».
+   Размытие только на псевдоэлементах: backdrop-filter на самом .topbar сделал бы его
+   контейнером для position:fixed, и шторка меню на телефоне открывалась бы внутри шапки */
+html.is-immersive .topbar-wrap,
+html.is-immersive.menu-open .topbar-wrap { position: absolute; left: 0; right: 0; top: 0; z-index: 5; }
+html.is-immersive.menu-open .topbar-wrap { z-index: 1000; }
+html.is-immersive .topbar { isolation: isolate; border-color: transparent; background: none; box-shadow: 0 18px 48px rgba(10, 18, 36, 0.3), 0 2px 6px rgba(10, 18, 36, 0.16); }
+html.is-immersive .topbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--md-surface) 90%, transparent);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  box-shadow: 0 18px 48px rgba(10, 18, 36, 0.3), 0 2px 6px rgba(10, 18, 36, 0.16);
+}
+/* Телефон: шапка как на остальном сайте (плоский app bar во всю ширину), только на стекле */
+@media (max-width: 600px) {
+  html.is-immersive .topbar { box-shadow: none; }
+  html.is-immersive .topbar::before { display: none; }
+  html.is-immersive .topbar-wrap::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--md-surface) 90%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 6px 20px rgba(10, 18, 36, 0.18);
+  }
 }
 
 .tm-wrap {
@@ -220,7 +242,7 @@ a.tm-pr:focus-visible, button.tm-pr:focus-visible { outline: 2px solid #b6e35a; 
 
 /* ---------- Телефон ---------- */
 @media (max-width: 900px) {
-  .tm-sky { padding-top: 128px; }
+  .tm-sky { padding-top: 120px; }
   .tm-stage { aspect-ratio: auto; max-height: none; padding: 48px 16px 88px; box-sizing: border-box; background-position: center 75%; }
   .tm-board { position: relative; left: 0; top: 0; width: 100%; transform: none; }
   .tm-board::before, .tm-board::after { height: 48px; }
@@ -231,6 +253,7 @@ a.tm-pr:focus-visible, button.tm-pr:focus-visible { outline: 2px solid #b6e35a; 
   .tm-pr > :nth-child(5) { font-size: 10px; }
 }
 @media (max-width: 600px) {
+  .tm-sky { padding-top: 96px; }
   .tm-title { font-size: 44px; line-height: 50px; }
   .tm-intro { padding: 24px; }
   .tm-bp__stub { width: 92px; padding: 10px; }
