@@ -87,6 +87,8 @@ export function initIkea() {
     attributionControl: true,
     preferCanvas: true,
   });
+  // Без флажка, который Leaflet ставит перед своим названием
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   map.scrollWheelZoom.disable();
   mapEl.addEventListener('click', () => map.scrollWheelZoom.enable(), { once: true });
 
