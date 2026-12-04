@@ -3,3 +3,7 @@
 # Настоящий виджет работает только на murkas.net, поэтому локально - эти.
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
 TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+
+# Ключ для отметок на странице /ikea (любая длинная случайная строка, от 16 символов).
+# На проде: npx wrangler secret put IKEA_TOKEN
+IKEA_TOKEN=local-ikea-key-1234567890
