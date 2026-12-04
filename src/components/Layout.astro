@@ -8,7 +8,8 @@ import PageTransitions from './PageTransitions.astro';
 import TopBar from './TopBar.astro';
 import SettingsSheet from './SettingsSheet.astro';
 import Cursor from './Cursor.astro';
-import { useTranslations, type Lang } from '../i18n/ui';
+import Konami from './Konami.astro';
+import { useTranslations, localizePath, type Lang } from '../i18n/ui';
 import { site, type PageKey } from '../data/site';
 
 interface Props {
@@ -18,13 +19,15 @@ interface Props {
   description?: string;
   noindex?: boolean;
   bare?: boolean;
+  /** Страница во весь экран (Терминал М): без контейнера и отступов вокруг содержимого */
+  immersive?: boolean;
 }
 
-const { lang, title, active = null, description, noindex = false, bare = false } = Astro.props;
+const { lang, title, active = null, description, noindex = false, bare = false, immersive = false } = Astro.props;
 const t = useTranslations(lang);
 ---
 
-<html lang={lang}>
+<html lang={lang} class:list={[{ 'is-immersive': immersive }]}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -49,16 +52,25 @@ const t = useTranslations(lang);
           <TopBar lang={lang} active={active} />
         )
       }
-      <main class="container page">
-        <slot />
-      </main>
+      {
+        immersive ? (
+          <main class="immersive">
+            <slot />
+          </main>
+        ) : (
+          <main class="container page">
+            <slot />
+          </main>
+        )
+      }
       <footer class="container footer md-body-small muted">
         <span>{t('footer.contact')}: <a href={`mailto:${site.email}`}>{site.email}</a></span>
-        <span>© 2026 Murkas</span>
+        <span><a href={localizePath('/terminal', lang)} class="egg" tabindex="-1" aria-hidden="true">©</a> 2026 Murkas</span>
       </footer>
     </div>
     {!bare && <SettingsSheet lang={lang} />}
     <Cursor />
+    <Konami lang={lang} />
   </body>
 </html>
 
@@ -91,4 +103,7 @@ const t = useTranslations(lang);
     padding-top: 40px;
   }
   .brand { text-decoration: none; }
+  .immersive { flex: 1; display: flex; flex-direction: column; }
+  /* Пасхалка: значок © ведёт в Терминал М, но выглядит как обычный текст */
+  .egg { color: inherit; text-decoration: none; cursor: inherit; }
 </style>

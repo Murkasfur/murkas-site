@@ -1,0 +1,185 @@
+---
+// «Где я был» (/countries, /ru/countries) - отдельная страница, в навбаре её нет.
+// Карта стран: был, жил, хочу. Правка как на /ikea: кнопка «Отмечать» и тот же ключ IKEA_TOKEN.
+import Layout from '../Layout.astro';
+import Icon from '../Icon.astro';
+import { localizePath, type Lang } from '../../i18n/ui';
+import { countries, getCountryMarks } from '../../lib/countries';
+import '../../styles/ikea.css';
+import '../../styles/countries.css';
+
+const { lang } = Astro.props as { lang: Lang };
+const marks = await getCountryMarks();
+
+const T = {
+  ru: {
+    title: 'Где я был',
+    subtitle: 'Карта стран, где я побывал, где жил и куда хочу съездить.',
+    been: 'Был',
+    beenOf: (n: number) => `из ${n} стран мира`,
+    regions: 'Части света',
+    regionsOf: 'из 5',
+    lived: 'Жил',
+    livedNote: 'жил подолгу',
+    want: 'Хочу',
+    wantNote: 'хочу съездить',
+    search: 'Страна',
+    all: 'Все',
+    notYet: 'Не был',
+    territory: 'Территория',
+    empty: 'Ничего не нашлось',
+    edit: 'Отмечать',
+    editOn: 'Режим правки',
+    keyTitle: 'Ключ для отметок',
+    keyText: 'Тот же ключ IKEA_TOKEN, что и для карты ИКЕА. Он сохранится в этом браузере.',
+    keyLabel: 'Ключ',
+    keySave: 'Войти',
+    keyCancel: 'Отмена',
+    keyBad: 'Ключ не подошёл',
+    saved: 'Сохранено',
+    saveFail: 'Не сохранилось, попробуй ещё раз',
+    clear: 'Снять',
+    back: 'В Терминал М',
+    show: 'Показать на карте',
+    source: 'Границы: Natural Earth. Список стран: world-countries',
+    regionNames: { Africa: 'Африка', Americas: 'Америка', Asia: 'Азия', Europe: 'Европа', Oceania: 'Океания' },
+    countryForms: ['страна', 'страны', 'стран'],
+  },
+  en: {
+    title: "Where I've been",
+    subtitle: "A map of the countries I've visited, the ones I've lived in and the ones I want to see.",
+    been: 'Visited',
+    beenOf: (n: number) => `of ${n} countries`,
+    regions: 'Continents',
+    regionsOf: 'of 5',
+    lived: 'Lived',
+    livedNote: 'lived there',
+    want: 'Want',
+    wantNote: 'on the wishlist',
+    search: 'Country',
+    all: 'All',
+    notYet: 'Not yet',
+    territory: 'Territory',
+    empty: 'Nothing found',
+    edit: 'Mark',
+    editOn: 'Edit mode',
+    keyTitle: 'Key for marks',
+    keyText: 'The same IKEA_TOKEN key as the IKEA map. It stays saved in this browser.',
+    keyLabel: 'Key',
+    keySave: 'Sign in',
+    keyCancel: 'Cancel',
+    keyBad: 'Wrong key',
+    saved: 'Saved',
+    saveFail: 'Could not save, try again',
+    clear: 'Clear',
+    back: 'Back to Terminal M',
+    show: 'Show on map',
+    source: 'Borders: Natural Earth. Country list: world-countries',
+    regionNames: { Africa: 'Africa', Americas: 'Americas', Asia: 'Asia', Europe: 'Europe', Oceania: 'Oceania' },
+    countryForms: ['country', 'countries', 'countries'],
+  },
+}[lang];
+
+const sovereign = countries.filter((c) => c.s).length;
+const byCode = new Map(countries.map((c) => [c.a, c]));
+const been = Object.keys(marks).filter((a) => (marks[a] === 'v' || marks[a] === 'l') && byCode.get(a)?.s);
+const regionsBeen = new Set(Object.keys(marks).filter((a) => marks[a] !== 'w').map((a) => byCode.get(a)?.r)).size;
+const lived = Object.values(marks).filter((m) => m === 'l').length;
+const want = Object.values(marks).filter((m) => m === 'w').length;
+const pct = (been.length / sovereign) * 100;
+
+const strings = {
+  been: T.been, lived: T.lived, want: T.want, notYet: T.notYet, territory: T.territory, empty: T.empty,
+  edit: T.edit, editOn: T.editOn, keyBad: T.keyBad, saved: T.saved, saveFail: T.saveFail, clear: T.clear,
+  show: T.show, regionNames: T.regionNames, countryForms: T.countryForms,
+};
+const payload = JSON.stringify({ lang, countries, marks, strings, sovereign }).replace(/</g, '\\u003c');
+---
+
+<Layout lang={lang} title={`${T.title} · Murkas`} description={T.subtitle}>
+  <header class="ik-head">
+    <div class="ik-head__titles">
+      <a class="ik-back md-label-large" href={localizePath('/terminal', lang)}>
+        <Icon name="arrow_back" size={18} />{T.back}
+      </a>
+      <h1 class="md-display-small">{T.title}</h1>
+      <p class="md-body-large muted">{T.subtitle}</p>
+    </div>
+    <button type="button" class="md-btn md-btn--outlined ik-edit-btn" id="ct-edit" aria-pressed="false">
+      <Icon name="check" size={18} /><span>{T.edit}</span>
+    </button>
+  </header>
+
+  <section class="ik-stats ct-stats" aria-label={T.been}>
+    <div class="ik-stat ik-stat--main">
+      <span class="md-label-large">{T.been}</span>
+      <span class="ik-stat__num"><b id="ct-n-been">{been.length}</b> <span class="md-body-large">{T.beenOf(sovereign)}</span></span>
+      <span class="ik-bar" aria-hidden="true"><span id="ct-bar" style={`width:${pct}%`}></span></span>
+    </div>
+    <div class="ik-stat">
+      <span class="md-label-large">{T.regions}</span>
+      <span class="ik-stat__num"><b id="ct-n-regions">{regionsBeen}</b> <span class="md-body-large">{T.regionsOf}</span></span>
+    </div>
+    <div class="ik-stat ct-stat--lived">
+      <span class="md-label-large">{T.lived}</span>
+      <span class="ik-stat__num"><b id="ct-n-lived">{lived}</b> <span class="md-body-large">{T.livedNote}</span></span>
+    </div>
+    <div class="ik-stat ct-stat--want">
+      <span class="md-label-large">{T.want}</span>
+      <span class="ik-stat__num"><b id="ct-n-want">{want}</b> <span class="md-body-large">{T.wantNote}</span></span>
+    </div>
+  </section>
+
+  <div class="ik-map-card">
+    <div id="ct-map" class="ik-map ct-map" role="region" aria-label={T.title}></div>
+    <div class="ik-legend ct-legend md-body-small">
+      <span><i class="dot dot--v"></i>{T.been}</span>
+      <span><i class="dot dot--l"></i>{T.lived}</span>
+      <span><i class="dot dot--w"></i>{T.want}</span>
+      <span><i class="dot dot--none"></i>{T.notYet}</span>
+    </div>
+  </div>
+
+  <section class="ik-list-wrap">
+    <div class="ik-controls">
+      <label class="search ik-search">
+        <Icon name="search" />
+        <input id="ct-q" type="search" placeholder={T.search} autocomplete="off" />
+      </label>
+    </div>
+    <div class="chip-row" id="ct-filters" role="group">
+      <button type="button" class="chip" data-f="all" aria-pressed="true">{T.all} <span class="count">{countries.length}</span></button>
+      <button type="button" class="chip" data-f="v" aria-pressed="false">{T.been} <span class="count" data-count="v">{Object.values(marks).filter((m) => m === 'v').length}</span></button>
+      <button type="button" class="chip" data-f="l" aria-pressed="false">{T.lived} <span class="count" data-count="l">{lived}</span></button>
+      <button type="button" class="chip" data-f="w" aria-pressed="false">{T.want} <span class="count" data-count="w">{want}</span></button>
+      <button type="button" class="chip" data-f="n" aria-pressed="false">{T.notYet} <span class="count" data-count="n">{countries.length - Object.keys(marks).length}</span></button>
+    </div>
+    <div id="ct-list" class="ik-list" aria-live="polite"></div>
+    <p class="md-body-small muted ik-source">{T.source}</p>
+  </section>
+
+  <dialog class="dialog" id="ct-key-dialog">
+    <form class="dialog__inner" id="ct-key-form">
+      <div class="dialog__head">
+        <h2 class="md-headline-small">{T.keyTitle}</h2>
+        <button type="button" class="icon-btn" data-close aria-label={T.keyCancel}><Icon name="close" /></button>
+      </div>
+      <p class="md-body-medium muted">{T.keyText}</p>
+      <label class="ik-field">
+        <span class="md-label-medium">{T.keyLabel}</span>
+        <input id="ct-key" type="password" autocomplete="current-password" required minlength="16" />
+      </label>
+      <div class="dialog__actions">
+        <button type="button" class="md-btn md-btn--text" data-close>{T.keyCancel}</button>
+        <button type="submit" class="md-btn md-btn--filled">{T.keySave}</button>
+      </div>
+    </form>
+  </dialog>
+</Layout>
+
+<script type="application/json" id="ct-data" set:html={payload} />
+
+<script>
+  import { initCountries } from '../../scripts/countries';
+  initCountries();
+</script>

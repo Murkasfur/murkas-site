@@ -47,7 +47,7 @@ const T = {
     date: 'Помечено, что посетил',
     ruNote: 'Все 14 магазинов закрылись в марте 2022 года',
     source: 'Данные: ikea.com, OpenStreetMap и All the Places, декабрь 2026',
-    back: 'На главную',
+    back: 'В Терминал М',
     show: 'Показать на карте',
     storesWord: (n: number) => {
       const a = n % 10, b = n % 100;
@@ -89,7 +89,7 @@ const T = {
     date: 'Marked as visited',
     ruNote: 'All 14 stores closed in March 2022',
     source: 'Data: ikea.com, OpenStreetMap and All the Places, December 2026',
-    back: 'Home',
+    back: 'Back to Terminal M',
     show: 'Show on map',
     storesWord: (n: number) => (n === 1 ? 'store' : 'stores'),
   },
@@ -119,7 +119,7 @@ const payload = JSON.stringify({ lang, stores, marks, strings }).replace(/</g, '
 >
   <header class="ik-head">
     <div class="ik-head__titles">
-      <a class="ik-back md-label-large" href={localizePath('/', lang)}>
+      <a class="ik-back md-label-large" href={localizePath('/terminal', lang)}>
         <Icon name="arrow_back" size={18} />{T.back}
       </a>
       <h1 class="md-display-small">{T.title}</h1>

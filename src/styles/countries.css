@@ -1,0 +1,50 @@
+/* Страница «Где я был» (components/pages/Countries.astro). Основа - стили ИКЕА (ikea.css) */
+
+/* Цвета отметок: был = арбузная мякоть, жил = потемнее, хочу = корка */
+:root {
+  --ct-v: var(--md-primary-container);
+  --ct-on-v: var(--md-on-primary-container);
+  --ct-l: #7d0024;
+  --ct-on-l: #ffffff;
+  --ct-w: var(--md-tertiary-container);
+  --ct-on-w: var(--md-on-tertiary-container);
+}
+html[data-mode='dark'] {
+  --ct-l: #ffb2b7;
+  --ct-on-l: #67001b;
+}
+
+.ct-stats { grid-template-columns: 2fr 1fr 1fr 1fr; }
+.ct-stat--lived, .ct-stat--lived .ik-stat__num { background: var(--ct-l); color: var(--ct-on-l); }
+.ct-stat--want, .ct-stat--want .ik-stat__num { background: var(--ct-w); color: var(--ct-on-w); }
+.ct-stat--lived .ik-stat__num, .ct-stat--want .ik-stat__num { background: none; }
+
+/* Карта без тайлов: только страны на «море» */
+.ct-map { background: color-mix(in srgb, var(--md-secondary-container) 14%, var(--md-surface-container-low)); }
+.ct-map .leaflet-interactive:focus { outline: none; }
+
+.ct-legend .dot--v, .ik-list .ct-dot--v { background: var(--ct-v); opacity: 1; }
+.dot--l { background: var(--ct-l); opacity: 1; }
+.ct-legend .dot--w, .ik-list .ct-dot--w { background: var(--ct-w); opacity: 1; }
+.dot--none { background: var(--md-surface-container-highest); border: 1px solid var(--md-outline-variant); opacity: 1; }
+
+.ct-badge--v { background: var(--ct-v); color: var(--ct-on-v); }
+.ct-badge--l { background: var(--ct-l); color: var(--ct-on-l); }
+.ct-badge--w { background: var(--ct-w); color: var(--ct-on-w); }
+
+.ct-row--v { background: color-mix(in srgb, var(--ct-v) 22%, transparent); }
+.ct-row--l { background: color-mix(in srgb, var(--ct-l) 22%, transparent); }
+.ct-row--w { background: color-mix(in srgb, var(--ct-w) 25%, transparent); }
+
+.ik-country ul.ct-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); column-gap: 8px; }
+
+.ik-seg.ct-seg button[data-act='v'][aria-pressed='true'] { background: var(--ct-v); color: var(--ct-on-v); }
+.ik-seg.ct-seg button[data-act='l'][aria-pressed='true'] { background: var(--ct-l); color: var(--ct-on-l); }
+.ik-seg.ct-seg button[data-act='w'][aria-pressed='true'] { background: var(--ct-w); color: var(--ct-on-w); }
+
+@media (max-width: 900px) {
+  .ct-stats { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .ct-stats .ik-stat--main { grid-column: 1 / -1; }
+}

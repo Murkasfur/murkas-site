@@ -1,0 +1,26 @@
+---
+// Пасхалка: код Konami (↑ ↑ ↓ ↓ ← → ← → B A) на любой странице открывает Терминал М
+import { localizePath, type Lang } from '../i18n/ui';
+
+const { lang } = Astro.props as { lang: Lang };
+const target = localizePath('/terminal', lang);
+---
+
+<div data-konami={target} hidden></div>
+
+<script>
+  const target = document.querySelector<HTMLElement>('[data-konami]')?.dataset.konami;
+  const code = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+  let pos = 0;
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    // e.code не зависит от раскладки: B и A работают и на русской
+    const key = e.key.startsWith('Arrow') ? e.key : e.code === 'KeyB' ? 'b' : e.code === 'KeyA' ? 'a' : e.key;
+    pos = key === code[pos] ? pos + 1 : key === code[0] ? 1 : 0;
+    if (pos === code.length && target) {
+      pos = 0;
+      location.href = target;
+    }
+  });
+</script>
