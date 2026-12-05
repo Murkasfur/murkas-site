@@ -49,8 +49,15 @@ export const rowToEvent = (r: EventRow): EventItem => ({
 export async function listEvents(db: D1Database): Promise<EventItem[]> {
   const [events, looks, previews] = await db.batch([
     db.prepare(
-      `SELECT e.*, (SELECT count(*) FROM media m WHERE m.event_id = e.id AND m.kind = 'photo' AND m.status = 'published') AS photos
+      // фото считаем одним проходом по media, а не отдельным подзапросом на каждый ивент:
+      // раньше D1 на каждый ивент перечитывал все опубликованные фото (~10k строк за заход)
+      `SELECT e.*, coalesce(p.n, 0) AS photos
        FROM events e
+       LEFT JOIN (
+         SELECT event_id, count(*) AS n FROM media
+         WHERE kind = 'photo' AND status = 'published' AND event_id IS NOT NULL
+         GROUP BY event_id
+       ) p ON p.event_id = e.id
        ORDER BY coalesce(e.start_date, e.sort_key)`,
     ),
     db.prepare(
