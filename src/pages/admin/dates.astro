@@ -1,0 +1,90 @@
+---
+// Важные даты: ДР и праздники на таймлайне ивентов. Повторяются каждый год.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, num, oneOf, torontoToday } from '../../lib/admin/kit';
+import { DATE_ICONS, listSpecialDates, upcomingSpecialDates } from '../../lib/special-dates';
+import { shortId } from '../../lib/media-core';
+
+export const prerender = false;
+
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const ICON_RU: Record<string, string> = { celebration: 'Праздник', cake: 'Торт', favorite: 'Сердце', park: 'Ёлка', dark_mode: 'Луна', star: 'Звезда' };
+const daysIn = (m: number) => new Date(Date.UTC(2024, m, 0)).getUTCDate();
+
+function read(f: FormData) {
+  const name_ru = str(f, 'name_ru', 80);
+  const month = num(f, 'month');
+  const day = num(f, 'day');
+  if (!name_ru) return 'Нужно название';
+  if (!month || month < 1 || month > 12) return 'Выбери месяц';
+  if (day != null && (day < 1 || day > daysIn(month))) return 'В этом месяце нет такого числа';
+  return { name_ru, name_en: str(f, 'name_en', 80), month, day, icon: oneOf(str(f, 'icon', 20), DATE_ICONS) ?? 'celebration' };
+}
+
+const res = await handlePost(Astro, {
+  async add(f) {
+    const d = read(f);
+    if (typeof d === 'string') return { ok: false, text: d };
+    await env.DB.prepare(`INSERT INTO special_dates (id, name_ru, name_en, month, day, icon) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(shortId(8), d.name_ru, d.name_en, d.month, d.day, d.icon).run();
+    return 'Дата добавлена';
+  },
+  async save(f) {
+    const d = read(f);
+    if (typeof d === 'string') return { ok: false, text: d };
+    await env.DB.prepare(`UPDATE special_dates SET name_ru = ?, name_en = ?, month = ?, day = ?, icon = ? WHERE id = ?`)
+      .bind(d.name_ru, d.name_en, d.month, d.day, d.icon, str(f, 'id', 40)).run();
+    return 'Сохранило';
+  },
+  async delete(f) {
+    await env.DB.prepare(`DELETE FROM special_dates WHERE id = ?`).bind(str(f, 'id', 40)).run();
+    return 'Дата удалена';
+  },
+});
+if (res) return res;
+
+const rows = await listSpecialDates(env.DB);
+const next = new Map(upcomingSpecialDates(rows, torontoToday()).map((d) => [d.id, d]));
+---
+
+<AdminLayout title="Важные даты" active="dates" subtitle="Дни рождения и праздники на таймлайне ивентов, каждый год">
+  <section class="adm-card">
+    <div class="adm-card__head"><h2 class="md-title-medium">Новая дата</h2></div>
+    <form method="post" class="adm-form">
+      <input type="hidden" name="_action" value="add" />
+      <div class="adm-fields">
+        <label class="adm-field"><span>Название</span><input class="adm-input" name="name_ru" required maxlength="80" placeholder="ДР Арбуза" /></label>
+        <label class="adm-field"><span>Name (EN)</span><input class="adm-input" name="name_en" maxlength="80" /></label>
+        <label class="adm-field"><span>Месяц</span><select name="month" required>{MONTHS.map((m, i) => <option value={i + 1}>{m}</option>)}</select></label>
+        <label class="adm-field"><span>Число</span><input class="adm-input" type="number" name="day" min="1" max="31" placeholder="Неизвестно" /></label>
+        <label class="adm-field"><span>Иконка</span><select name="icon">{DATE_ICONS.map((ic) => <option value={ic}>{ICON_RU[ic]}</option>)}</select></label>
+      </div>
+      <div class="adm-actions"><button class="md-btn md-btn--filled"><Icon name="add" size={18} />Добавить</button></div>
+    </form>
+  </section>
+
+  <section class="adm-card">
+    <div class="adm-list">
+      {
+        rows.map((r) => (
+          <form method="post" class="adm-row" style="flex-wrap:wrap">
+            <input type="hidden" name="_action" value="save" />
+            <input type="hidden" name="id" value={r.id} />
+            <Icon name={(DATE_ICONS as readonly string[]).includes(r.icon) ? (r.icon as (typeof DATE_ICONS)[number]) : 'celebration'} />
+            <input class="adm-input" name="name_ru" required maxlength="80" value={r.name_ru} style="flex:2;min-width:160px" />
+            <input class="adm-input" name="name_en" maxlength="80" value={r.name_en ?? ''} placeholder="EN" style="flex:2;min-width:140px" />
+            <select name="month" style="flex:1;min-width:120px">{MONTHS.map((m, i) => <option value={i + 1} selected={r.month === i + 1}>{m}</option>)}</select>
+            <input class="adm-input" type="number" name="day" min="1" max="31" value={r.day ?? ''} placeholder="?" style="width:80px" />
+            <select name="icon" style="width:auto">{DATE_ICONS.map((ic) => <option value={ic} selected={r.icon === ic}>{ICON_RU[ic]}</option>)}</select>
+            <span class:list={['adm-pill', { 'is-good': next.get(r.id)?.isToday }]}>{next.get(r.id)?.isToday ? 'сегодня' : next.get(r.id)?.date.slice(0, 4) ?? ''}</span>
+            <button class="adm-iconbtn" title="Сохранить"><Icon name="check" size={20} /></button>
+            <button class="adm-iconbtn is-danger" name="_action" value="delete" title="Удалить" data-confirm={`Удалить «${r.name_ru}»?`}><Icon name="delete" size={20} /></button>
+          </form>
+        ))
+      }
+      {!rows.length && <div class="adm-empty md-body-medium">Дат нет</div>}
+    </div>
+  </section>
+</AdminLayout>

@@ -1,0 +1,143 @@
+---
+// Каркас админки: боковое меню, заголовок страницы, сообщение после действия.
+// Своя страница, без навбара сайта. Тема - арбуз, светлая (как в макете Figma).
+import '@fontsource-variable/rubik';
+import '../../styles/theme.css';
+import '../../styles/admin.css';
+import Icon, { type IconName } from '../Icon.astro';
+import { takeFlash } from '../../lib/admin/kit';
+
+interface Props {
+  title: string;
+  active: string;
+  subtitle?: string;
+}
+const { title, active, subtitle } = Astro.props;
+const flash = takeFlash(Astro);
+const email = Astro.locals.admin?.email ?? '';
+
+type Item = { key: string; label: string; icon: IconName; href?: string };
+const groups: { title?: string; items: Item[] }[] = [
+  { items: [{ key: 'overview', label: 'Обзор', icon: 'dashboard', href: '/admin' }] },
+  {
+    title: 'Контент',
+    items: [
+      { key: 'posts', label: 'Посты', icon: 'article' },
+      { key: 'media', label: 'Медиа', icon: 'image', href: '/admin/media' },
+      { key: 'events', label: 'Ивенты', icon: 'event', href: '/admin/events' },
+      { key: 'dates', label: 'Важные даты', icon: 'cake', href: '/admin/dates' },
+      { key: 'characters', label: 'Персонажи', icon: 'pets', href: '/admin/characters' },
+    ],
+  },
+  {
+    title: 'Сайт',
+    items: [
+      { key: 'home', label: 'Главная', icon: 'home', href: '/admin/home' },
+      { key: 'pages', label: 'Страницы', icon: 'grid_view', href: '/admin/pages' },
+      { key: 'hidden', label: 'Скрытые страницы', icon: 'visibility_off' },
+      { key: 'portfolio', label: 'Портфолио', icon: 'work' },
+    ],
+  },
+  {
+    title: 'Трафик',
+    items: [
+      { key: 'links', label: 'Ссылки', icon: 'link' },
+      { key: 'metrics', label: 'Метрики', icon: 'bar_chart' },
+    ],
+  },
+];
+---
+
+<!doctype html>
+<html lang="ru" data-theme="watermelon" data-mode="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <title>{title} · Админка</title>
+  </head>
+  <body class="adm">
+    <aside class="adm-side" id="adm-side">
+      <a class="adm-brand" href="/admin">
+        <span class="adm-brand__logo">M</span>
+        <span>
+          <span class="md-title-medium">murkas.net</span>
+          <span class="md-body-small adm-muted">админка</span>
+        </span>
+      </a>
+      <nav class="adm-nav">
+        {
+          groups.map((g) => (
+            <div class="adm-nav__group">
+              {g.title && <div class="adm-nav__title md-label-medium">{g.title}</div>}
+              {g.items.map((it) =>
+                it.href ? (
+                  <a class:list={['adm-nav__item', { 'is-active': it.key === active }]} href={it.href}>
+                    <Icon name={it.icon} size={22} />
+                    <span class="md-label-large">{it.label}</span>
+                  </a>
+                ) : (
+                  <span class="adm-nav__item is-soon" title="Скоро">
+                    <Icon name={it.icon} size={22} />
+                    <span class="md-label-large">{it.label}</span>
+                    <span class="adm-soon md-label-small">скоро</span>
+                  </span>
+                ),
+              )}
+            </div>
+          ))
+        }
+      </nav>
+      <div class="adm-side__foot">
+        <a class="adm-nav__item" href="/" target="_blank" rel="noopener">
+          <Icon name="open_in_new" size={22} />
+          <span class="md-label-large">Открыть сайт</span>
+        </a>
+        <a class="adm-nav__item" href="/cdn-cgi/access/logout">
+          <Icon name="arrow_back" size={22} />
+          <span class="md-label-large">Выйти</span>
+        </a>
+        {email && <div class="md-body-small adm-muted adm-email">{email}</div>}
+      </div>
+    </aside>
+
+    <main class="adm-main">
+      <header class="adm-head">
+        <button class="adm-burger" type="button" aria-label="Меню" data-burger>
+          <Icon name="menu" />
+        </button>
+        <div>
+          <h1 class="md-headline-small">{title}</h1>
+          {subtitle && <p class="md-body-medium adm-muted">{subtitle}</p>}
+        </div>
+        <div class="adm-head__actions"><slot name="actions" /></div>
+      </header>
+      {
+        flash && (
+          <div class:list={['adm-flash', flash.ok ? 'is-ok' : 'is-err']} role="status" data-flash>
+            <Icon name={flash.ok ? 'check_circle' : 'block'} size={20} />
+            <span class="md-body-medium">{flash.text}</span>
+          </div>
+        )
+      }
+      <slot />
+    </main>
+
+    <script>
+      // меню на телефоне
+      const side = document.getElementById('adm-side');
+      document.querySelector('[data-burger]')?.addEventListener('click', () => side?.classList.toggle('is-open'));
+      // сообщение «Сохранило» само уходит
+      const fl = document.querySelector<HTMLElement>('[data-flash].is-ok');
+      if (fl) setTimeout(() => fl.classList.add('is-gone'), 4000);
+      // подтверждение опасных кнопок: data-confirm="Точно удалить?"
+      document.addEventListener('submit', (e) => {
+        const f = e.target as HTMLFormElement;
+        const btn = (e as SubmitEvent).submitter as HTMLElement | null;
+        const q = btn?.dataset.confirm ?? f.dataset.confirm;
+        if (q && !confirm(q)) e.preventDefault();
+      });
+    </script>
+  </body>
+</html>

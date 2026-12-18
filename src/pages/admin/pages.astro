@@ -1,0 +1,104 @@
+---
+// Страницы: закрыть весь сайт (maintenance) и пометить страницы «в работе».
+// В боте это /maintenance и /pages. Сюда же лимит загрузок (/limit).
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { loadSettings, patchSettings, handlePost, num } from '../../lib/admin/kit';
+import { pages, type PageKey } from '../../data/site';
+
+export const prerender = false;
+
+const NAMES: Record<PageKey, [string, string]> = {
+  home: ['Главная', '/'], characters: ['Персонажи', '/characters'], fursuits: ['Фурсьюты', '/fursuits'], events: ['Ивенты', '/events'],
+  photos: ['Фото', '/photos'], arts: ['Арты', '/arts'], portfolio: ['Портфолио', 'portfolio.murkas.net'],
+};
+
+const res = await handlePost(Astro, {
+  async maintenance(f) {
+    const on = f.get('on') === '1';
+    await patchSettings((s) => (s.maintenance = on));
+    return on ? 'Сайт закрыт: все видят «Сайт ненадолго закрыт»' : 'Сайт открыт';
+  },
+  async pages(f) {
+    await patchSettings((s) => {
+      for (const p of pages) if (p.key !== 'home') s.pages[p.key] = f.get(`p_${p.key}`) === 'live' ? 'live' : 'wip';
+    });
+    return 'Статусы страниц сохранены, на сайте в течение минуты';
+  },
+  async limit(f) {
+    const n = num(f, 'limit');
+    if (n == null || n < 0 || n > 10000) return { ok: false, text: 'Число от 0 до 10000' };
+    await patchSettings((s) => (s.uploadLimit = n));
+    return n ? `Лимит: ${n} файлов в сутки с одного IP` : 'Загрузки с сайта выключены';
+  },
+});
+if (res) return res;
+
+const s = await loadSettings();
+---
+
+<AdminLayout title="Страницы" active="pages" subtitle="Что открыто посетителям">
+  <section class="adm-cols">
+    <div class="adm-card">
+      <div class="adm-card__head">
+        <h2 class="md-title-medium">Весь сайт</h2>
+        <span class:list={['adm-pill', s.maintenance ? 'is-bad' : 'is-good']}>{s.maintenance ? 'Закрыт' : 'Открыт'}</span>
+      </div>
+      <p class="md-body-medium adm-muted">
+        Когда сайт закрыт, все страницы и портфолио показывают «Сайт ненадолго закрыт». Админка работает.
+      </p>
+      <form method="post" class="adm-actions">
+        <input type="hidden" name="_action" value="maintenance" />
+        {
+          s.maintenance ? (
+            <button class="md-btn md-btn--filled" name="on" value="0"><Icon name="check" size={18} />Открыть сайт</button>
+          ) : (
+            <button class="md-btn md-btn--outlined md-btn--danger" name="on" value="1" data-confirm="Закрыть сайт для всех?"><Icon name="block" size={18} />Закрыть сайт</button>
+          )
+        }
+      </form>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head"><h2 class="md-title-medium">Загрузки с сайта</h2></div>
+      <p class="md-body-medium adm-muted">Сколько файлов в сутки можно прислать с одного IP через форму «Прислать фото / арт». 0 = форма выключена.</p>
+      <form method="post" class="adm-form--inline">
+        <input type="hidden" name="_action" value="limit" />
+        <label class="adm-field"><span>Файлов в сутки</span><input class="adm-input" type="number" min="0" max="10000" name="limit" value={s.uploadLimit} required /></label>
+        <button class="md-btn md-btn--tonal">Сохранить</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="adm-card">
+    <div class="adm-card__head">
+      <h2 class="md-title-medium">Страницы</h2>
+      <span class="md-body-small adm-muted">Включено = готова, выключено = «в работе» (заглушка)</span>
+    </div>
+    <form method="post" class="adm-form">
+      <input type="hidden" name="_action" value="pages" />
+      <div class="adm-list">
+        {
+          pages.map((p) => (
+            <div class="adm-row">
+              <div class="adm-row__main">
+                <span class="md-body-large">{NAMES[p.key][0]}</span>
+                <span class="md-body-small adm-muted">{NAMES[p.key][1]}</span>
+              </div>
+              {p.key === 'home' ? (
+                <span class="adm-pill is-good">Всегда открыта</span>
+              ) : (
+                <label class="adm-switch">
+                  <span class="md-label-large adm-muted">{s.pages[p.key] === 'live' ? 'Готова' : 'В работе'}</span>
+                  <input type="checkbox" name={`p_${p.key}`} value="live" checked={s.pages[p.key] === 'live'} />
+                  <span class="adm-switch__track" />
+                </label>
+              )}
+            </div>
+          ))
+        }
+      </div>
+      <div class="adm-actions"><button class="md-btn md-btn--filled">Сохранить</button></div>
+    </form>
+  </section>
+</AdminLayout>

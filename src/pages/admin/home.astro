@@ -1,0 +1,329 @@
+---
+// Главная: статус «Сейчас», плитки «Фурсьюты», картинка в «Привет, это», трек «Мой вайб».
+// Всё это раньше было в боте: /now, /default, /home, /hero, /vibe.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { loadSettings, saveSettings, patchSettings, handlePost, str, file, putImage, dropImage, fmtDateTime, stripId3, torontoToUtc } from '../../lib/admin/kit';
+import { currentNow, SOURCE_RU } from '../../lib/admin/now';
+import { mediaUrl } from '../../lib/media';
+import { sniffAudio, shortId } from '../../lib/media-core';
+
+export const prerender = false;
+
+const DURATIONS: [string, string, number][] = [
+  ['30m', '30 минут', 30 * 60e3], ['1h', '1 час', 3600e3], ['2h', '2 часа', 2 * 3600e3], ['4h', '4 часа', 4 * 3600e3],
+  ['1d', 'До завтра (сутки)', 864e5], ['3d', '3 дня', 3 * 864e5], ['inf', 'Пока не сниму', 0],
+];
+const pair = (f: FormData, a: string, b: string, max = 120) => {
+  const ru = str(f, a, max);
+  return ru ? { ru, en: str(f, b, max) ?? ru } : null;
+};
+const isPhotoId = async (id: string) =>
+  !!(await env.DB.prepare(`SELECT id FROM media WHERE id = ? AND kind = 'photo' AND status = 'published'`).bind(id).first());
+
+async function setSlot(f: FormData, i: number) {
+  const id = str(f, 'id', 20);
+  if (!id || !(await isPhotoId(id))) return { ok: false, text: 'Такого опубликованного фото нет' };
+  await patchSettings((s) => {
+    const old = s.home[i];
+    s.home[i] = { id, ru: old?.id === id ? old.ru : '', en: old?.id === id ? old.en : '' };
+  });
+  return `Фото стоит в плитке ${i + 1}. Подпись можно дописать выше`;
+}
+
+const res = await handlePost(Astro, {
+  async manual(f) {
+    const p = pair(f, 'ru', 'en');
+    if (!p) return { ok: false, text: 'Напиши статус хотя бы по-русски' };
+    const custom = str(f, 'until_at', 40);
+    const d = DURATIONS.find((x) => x[0] === str(f, 'dur', 10));
+    let until: string | null = null;
+    if (custom) {
+      // поле datetime-local без пояса - это время Торонто
+      const t = torontoToUtc(custom);
+      if (Number.isNaN(t) || t < Date.now()) return { ok: false, text: 'Время окончания уже прошло' };
+      until = new Date(t).toISOString();
+    } else if (d && d[2]) until = new Date(Date.now() + d[2]).toISOString();
+    await patchSettings((s) => (s.manual = { ...p, until }));
+    return 'Статус поставлен, на сайте в течение минуты';
+  },
+  async auto() {
+    await patchSettings((s) => (s.manual = null));
+    return 'Вернуло расписание';
+  },
+  async default(f) {
+    const p = pair(f, 'ru', 'en');
+    if (!p) return { ok: false, text: 'Пустой статус' };
+    await patchSettings((s) => (s.now = p));
+    return 'Статус по умолчанию сохранён';
+  },
+  slot0: (f) => setSlot(f, 0),
+  slot1: (f) => setSlot(f, 1),
+  slot2: (f) => setSlot(f, 2),
+  async slotText(f) {
+    const i = Number(str(f, 'slot', 2));
+    await patchSettings((s) => {
+      const x = s.home[i];
+      if (x) s.home[i] = { ...x, ru: str(f, 'ru', 80) ?? '', en: str(f, 'en', 80) ?? str(f, 'ru', 80) ?? '' };
+    });
+    return 'Подпись сохранена';
+  },
+  async slotClear(f) {
+    const i = Number(str(f, 'slot', 2));
+    await patchSettings((s) => (s.home[i] = null));
+    return `Плитка ${i + 1} снова подбирается сама`;
+  },
+  async hero(f) {
+    const s = await loadSettings();
+    const old = s.hero;
+    const up = file(f, 'image');
+    const id = str(f, 'id', 20);
+    if (up) s.hero = await putImage(up);
+    else if (id) {
+      const r = await env.DB.prepare(`SELECT r2_key FROM media WHERE id = ? AND status = 'published'`).bind(id).first<string>('r2_key');
+      if (!r) return { ok: false, text: 'Такого опубликованного фото нет' };
+      s.hero = r.split('/').pop()!;
+    } else return { ok: false, text: 'Выбери файл' };
+    await saveSettings(s);
+    if (old !== s.hero) await dropImage(old, s);
+    return 'Картинка в «Привет, это» обновлена';
+  },
+  async heroClear() {
+    const s = await loadSettings();
+    const old = s.hero;
+    s.hero = null;
+    await saveSettings(s);
+    await dropImage(old, s);
+    return 'Картинку убрало';
+  },
+  async vibeAudio(f) {
+    const up = file(f, 'audio');
+    if (!up) return { ok: false, text: 'Выбери аудиофайл' };
+    if (up.size > 30 * 1024 * 1024) return { ok: false, text: 'Больше 30 МБ, сожми трек' };
+    const bytes = new Uint8Array(await up.arrayBuffer());
+    const type = sniffAudio(bytes);
+    if (!type) return { ok: false, text: 'Нужен MP3, M4A, OGG, FLAC или WAV' };
+    const name = `${shortId(10)}.${type.ext}`;
+    await env.MEDIA.put(`audio/${name}`, type.ext === 'mp3' ? stripId3(bytes) : bytes, { httpMetadata: { contentType: type.mime } });
+    const s = await loadSettings();
+    const old = s.vibe;
+    const fileTitle = up.name.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_+/g, ' ').trim();
+    s.vibe = { audio: name, title: (str(f, 'title', 100) ?? fileTitle).slice(0, 100), artist: str(f, 'artist', 100) ?? '', cover: old?.cover ?? null };
+    await saveSettings(s);
+    if (old) await env.MEDIA.delete(`audio/${old.audio}`);
+    return 'Трек заменён';
+  },
+  async vibeText(f) {
+    const s = await loadSettings();
+    if (!s.vibe) return { ok: false, text: 'Трека нет' };
+    s.vibe.title = str(f, 'title', 100) ?? '';
+    s.vibe.artist = str(f, 'artist', 100) ?? '';
+    const up = file(f, 'cover');
+    const old = s.vibe.cover;
+    if (up) s.vibe.cover = await putImage(up);
+    await saveSettings(s);
+    if (up) await dropImage(old, s);
+    return 'Сохранило';
+  },
+  async vibeCoverClear() {
+    const s = await loadSettings();
+    if (!s.vibe) return { ok: false, text: 'Трека нет' };
+    const old = s.vibe.cover;
+    s.vibe.cover = null;
+    await saveSettings(s);
+    await dropImage(old, s);
+    return 'Обложка стандартная';
+  },
+  async vibeClear() {
+    const s = await loadSettings();
+    const old = s.vibe;
+    s.vibe = null;
+    await saveSettings(s);
+    if (old) {
+      await env.MEDIA.delete(`audio/${old.audio}`);
+      await dropImage(old.cover, s);
+    }
+    return 'Трек убран, диск крутится без звука';
+  },
+});
+if (res) return res;
+
+const s = await loadSettings();
+const { now } = await currentNow(s);
+const { results: photos } = await env.DB.prepare(
+  `SELECT m.id, m.r2_key, m.caption_ru, e.title_ru AS ev FROM media m LEFT JOIN events e ON e.id = m.event_id
+   WHERE m.kind = 'photo' AND m.status = 'published' AND m.r2_key IS NOT NULL
+   ORDER BY m.pinned DESC, coalesce(m.published_at, m.uploaded_at) DESC LIMIT 36`,
+).all<{ id: string; r2_key: string; caption_ru: string | null; ev: string | null }>();
+const keyOf = new Map(photos.map((p) => [p.id, p.r2_key]));
+const slotThumb = async (id: string) =>
+  keyOf.get(id) ?? (await env.DB.prepare(`SELECT r2_key FROM media WHERE id = ?`).bind(id).first<string>('r2_key'));
+const slots = await Promise.all(s.home.map(async (x) => (x ? { ...x, key: await slotThumb(x.id) } : null)));
+---
+
+<AdminLayout title="Главная" active="home" subtitle="Что видно на главной странице сайта">
+  <section class="adm-cols">
+    <div class="adm-card">
+      <div class="adm-card__head"><h2 class="md-title-medium">Статус «Сейчас»</h2></div>
+      <div>
+        <p class="md-title-large">{now.ru}</p>
+        <p class="md-body-medium adm-muted">{now.en} · источник: {SOURCE_RU[now.source]}</p>
+      </div>
+      {
+        s.manual && (
+          <form method="post" class="adm-actions">
+            <span class="adm-pill is-warn">Ручной {s.manual.until ? `до ${fmtDateTime(s.manual.until)}` : 'без срока'}</span>
+            <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="auto"><Icon name="refresh" size={18} />Вернуть расписание</button>
+          </form>
+        )
+      }
+      <form method="post" class="adm-form">
+        <input type="hidden" name="_action" value="manual" />
+        <div class="adm-fields">
+          <label class="adm-field"><span>По-русски</span><input class="adm-input" name="ru" maxlength="120" required placeholder="Гуляю" value={s.manual?.ru ?? ''} /></label>
+          <label class="adm-field"><span>English</span><input class="adm-input" name="en" maxlength="120" placeholder="Walking" value={s.manual?.en ?? ''} /></label>
+        </div>
+        <div class="adm-fields">
+          <label class="adm-field"><span>На сколько</span>
+            <select name="dur">{DURATIONS.map(([k, l]) => <option value={k} selected={k === '2h'}>{l}</option>)}</select>
+          </label>
+          <label class="adm-field"><span>Или до (время Торонто)</span><input class="adm-input" type="datetime-local" name="until_at" /></label>
+        </div>
+        <div class="adm-actions"><button class="md-btn md-btn--filled">Поставить свой статус</button></div>
+      </form>
+      <details class="adm-more">
+        <summary>Статус по умолчанию: {s.now.ru}</summary>
+        <form method="post" class="adm-form">
+          <input type="hidden" name="_action" value="default" />
+          <p class="md-body-small adm-muted">Виден, когда нет пар, ивентов, сна и ручного статуса.</p>
+          <div class="adm-fields">
+            <label class="adm-field"><span>По-русски</span><input class="adm-input" name="ru" maxlength="120" required value={s.now.ru} /></label>
+            <label class="adm-field"><span>English</span><input class="adm-input" name="en" maxlength="120" value={s.now.en} /></label>
+          </div>
+          <div class="adm-actions"><button class="md-btn md-btn--tonal">Сохранить</button></div>
+        </form>
+      </details>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head"><h2 class="md-title-medium">Мой вайб</h2></div>
+      {
+        s.vibe ? (
+          <>
+            <div class="adm-row">
+              {s.vibe.cover ? <img class="adm-thumb" src={mediaUrl(`media/${s.vibe.cover}`, 400)} alt="" /> : <span class="adm-thumb" />}
+              <div class="adm-row__main">
+                <span class="md-body-large">{s.vibe.title || 'Без названия'}</span>
+                <span class="md-body-small adm-muted">{s.vibe.artist || 'Исполнитель не указан'}</span>
+              </div>
+            </div>
+            <audio controls preload="none" src={`/audio/${s.vibe.audio}`} style="width:100%" />
+            <form method="post" class="adm-form" enctype="multipart/form-data">
+              <input type="hidden" name="_action" value="vibeText" />
+              <div class="adm-fields">
+                <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="100" value={s.vibe.title} /></label>
+                <label class="adm-field"><span>Исполнитель</span><input class="adm-input" name="artist" maxlength="100" value={s.vibe.artist} /></label>
+              </div>
+              <label class="adm-field"><span>Новая обложка</span><input type="file" name="cover" accept="image/*" /></label>
+              <div class="adm-actions">
+                <button class="md-btn md-btn--tonal">Сохранить</button>
+                {s.vibe.cover && <button class="md-btn md-btn--text" name="_action" value="vibeCoverClear">Стандартная обложка</button>}
+                <button class="md-btn md-btn--outlined md-btn--danger" name="_action" value="vibeClear" data-confirm="Убрать трек с главной?">Убрать трек</button>
+              </div>
+            </form>
+          </>
+        ) : (
+          <p class="md-body-medium adm-muted">Трека нет, диск крутится без звука.</p>
+        )
+      }
+      <details class="adm-more" open={!s.vibe}>
+        <summary>{s.vibe ? 'Заменить трек' : 'Загрузить трек'}</summary>
+        <form method="post" class="adm-form" enctype="multipart/form-data">
+          <input type="hidden" name="_action" value="vibeAudio" />
+          <label class="adm-field"><span>Аудиофайл (MP3, M4A, OGG, FLAC, WAV)</span><input type="file" name="audio" accept="audio/*" required /></label>
+          <div class="adm-fields">
+            <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="100" placeholder="Возьмётся из имени файла" /></label>
+            <label class="adm-field"><span>Исполнитель</span><input class="adm-input" name="artist" maxlength="100" /></label>
+          </div>
+          <small class="md-body-small adm-muted">Только то, на что есть права: свои записи или с разрешения автора.</small>
+          <div class="adm-actions"><button class="md-btn md-btn--filled">Загрузить</button></div>
+        </form>
+      </details>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head"><h2 class="md-title-medium">«Привет, это»</h2></div>
+      {s.hero ? <img class="adm-preview" src={mediaUrl(`media/${s.hero}`, 800)} alt="" /> : <p class="md-body-medium adm-muted">Картинки нет, стоит зелёная заглушка.</p>}
+      <form method="post" class="adm-form" enctype="multipart/form-data">
+        <input type="hidden" name="_action" value="hero" />
+        <label class="adm-field"><span>Загрузить свою</span><input type="file" name="image" accept="image/*" required /></label>
+        <div class="adm-actions">
+          <button class="md-btn md-btn--tonal">Поставить</button>
+          {s.hero && <button class="md-btn md-btn--text" name="_action" value="heroClear" formnovalidate>Убрать</button>}
+        </div>
+        <small class="md-body-small adm-muted">Или выбери фото из галереи ниже: кнопка «Привет».</small>
+      </form>
+    </div>
+  </section>
+
+  <section class="adm-card">
+    <div class="adm-card__head">
+      <h2 class="md-title-medium">Плитки «Фурсьюты»</h2>
+      <span class="md-body-small adm-muted">Пустая плитка подбирается сама: закреплённое или свежее фото</span>
+    </div>
+    <div class="adm-grid">
+      {
+        slots.map((x, i) => (
+          <div class="adm-tile">
+            {x?.key ? <img class="adm-tile__img" src={mediaUrl(x.key, 400)} alt="" /> : <div class="adm-tile__img" />}
+            <div class="adm-tile__meta">
+              <span class="md-title-small">Плитка {i + 1}</span>
+              {x ? (
+                <form method="post" class="adm-form">
+                  <input type="hidden" name="_action" value="slotText" />
+                  <input type="hidden" name="slot" value={i} />
+                  <input class="adm-input" name="ru" maxlength="80" placeholder="Подпись" value={x.ru} />
+                  <input class="adm-input" name="en" maxlength="80" placeholder="Caption" value={x.en} />
+                  <div class="adm-actions">
+                    <button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button>
+                    <button class="md-btn md-btn--text md-btn--sm" name="_action" value="slotClear">Освободить</button>
+                  </div>
+                </form>
+              ) : (
+                <span class="md-body-small adm-muted">Само</span>
+              )}
+            </div>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="adm-card">
+    <div class="adm-card__head">
+      <h2 class="md-title-medium">Фото из галереи</h2>
+      <span class="md-body-small adm-muted">Закреплённые и свежие</span>
+    </div>
+    <div class="adm-media">
+      {
+        photos.map((p) => (
+          <form method="post" class="adm-tile">
+            <input type="hidden" name="id" value={p.id} />
+            <img class="adm-tile__img" src={mediaUrl(p.r2_key, 400)} alt="" loading="lazy" />
+            <span class="md-body-small adm-muted adm-tile__meta">{p.caption_ru ?? p.ev ?? 'Без подписи'}</span>
+            <div class="adm-tile__tools">
+              {[0, 1, 2].map((i) => (
+                <button class="md-btn md-btn--outlined md-btn--sm" name="_action" value={`slot${i}`} title={`В плитку ${i + 1}`}>
+                  {i + 1}
+                </button>
+              ))}
+              <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="hero">Привет</button>
+            </div>
+          </form>
+        ))
+      }
+      {!photos.length && <div class="adm-empty md-body-medium">Опубликованных фото пока нет</div>}
+    </div>
+  </section>
+</AdminLayout>

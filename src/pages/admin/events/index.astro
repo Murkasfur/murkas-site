@@ -1,0 +1,82 @@
+---
+// Ивенты: список с поиском и быстрой сменой статуса. Карточка - /admin/events/<id>.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../components/admin/AdminLayout.astro';
+import Icon from '../../../components/Icon.astro';
+import { handlePost, str, oneOf, fmtDay, torontoToday } from '../../../lib/admin/kit';
+import { STATUS_TONE } from '../../../lib/admin/events';
+import { listEvents, updateEvent, STATUSES, kindLabel, type Status } from '../../../../bot/src/events';
+
+export const prerender = false;
+
+const res = await handlePost(Astro, {
+  async status(f) {
+    const id = str(f, 'id', 80);
+    const st = oneOf(str(f, 'status', 10), STATUSES.map((s) => s.key)) as Status | null;
+    if (!id || !st) return { ok: false, text: 'Не понял статус' };
+    await updateEvent(env.DB, id, { status: st });
+    return 'Статус обновлён';
+  },
+});
+if (res) return res;
+
+const today = torontoToday();
+const tab = oneOf(Astro.url.searchParams.get('tab'), ['upcoming', 'past', 'all'] as const) ?? 'upcoming';
+const q = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase();
+const all = await listEvents(env.DB);
+const endOf = (e: (typeof all)[number]) => e.end_date ?? e.start_date ?? e.sort_key ?? '9999';
+let list = all.filter((e) => (tab === 'all' ? true : tab === 'past' ? endOf(e) < today : endOf(e) >= today));
+if (tab === 'past') list = list.reverse();
+if (q) list = list.filter((e) => [e.title_ru, e.title_en, e.city_ru, e.city_en, e.venue_ru].some((x) => x?.toLowerCase().includes(q)));
+const { results: lookCounts } = await env.DB.prepare(`SELECT event_id, count(*) AS n FROM event_looks GROUP BY event_id`).all<{ event_id: string; n: number }>();
+const looksOf = new Map(lookCounts.map((r) => [r.event_id, r.n]));
+const counts = { upcoming: all.filter((e) => endOf(e) >= today).length, past: all.filter((e) => endOf(e) < today).length, all: all.length };
+const when = (e: (typeof all)[number]) =>
+  e.start_date
+    ? `${fmtDay(e.start_date)}${e.end_date ? ` - ${fmtDay(e.end_date)}` : ''}${e.start_time ? `, ${e.start_time}-${e.end_time}` : ''}`
+    : `≈ ${e.approx_ru ?? '?'}`;
+---
+
+<AdminLayout title="Ивенты" active="events" subtitle="Коны, миты и локальные встречи">
+  <a slot="actions" class="md-btn md-btn--filled" href="/admin/events/new"><Icon name="add" size={18} />Новый ивент</a>
+
+  <div class="adm-head__actions" style="margin:0;justify-content:space-between;width:100%">
+    <nav class="adm-tabs">
+      <a class:list={['adm-tab', { 'is-active': tab === 'upcoming' }]} href="?tab=upcoming">Впереди · {counts.upcoming}</a>
+      <a class:list={['adm-tab', { 'is-active': tab === 'past' }]} href="?tab=past">Прошли · {counts.past}</a>
+      <a class:list={['adm-tab', { 'is-active': tab === 'all' }]} href="?tab=all">Все · {counts.all}</a>
+    </nav>
+    <form class="adm-form--inline" method="get">
+      <input type="hidden" name="tab" value={tab} />
+      <input class="adm-input" type="search" name="q" value={q} placeholder="Поиск по названию и городу" style="min-width:260px" />
+    </form>
+  </div>
+
+  <section class="adm-card">
+    <div class="adm-list">
+      {
+        list.map((e) => (
+          <div class="adm-row">
+            <a class="adm-row__main" href={`/admin/events/${e.id}`} style="text-decoration:none">
+              <span class="md-body-large">{e.title_ru}</span>
+              <span class="md-body-small adm-muted">
+                {when(e)} · {e.city_ru}{e.venue_ru ? `, ${e.venue_ru}` : ''} · {kindLabel(e.kind).replace(/^\S+\s/, '')}
+                {looksOf.get(e.id) ? ` · образов: ${looksOf.get(e.id)}` : ''}
+              </span>
+            </a>
+            <form method="post" class="adm-row__side">
+              <input type="hidden" name="_action" value="status" />
+              <input type="hidden" name="id" value={e.id} />
+              <span class:list={['adm-pill', STATUS_TONE[e.status]]}>{STATUSES.find((s) => s.key === e.status)?.ru}</span>
+              <select name="status" onchange="this.form.requestSubmit()" aria-label="Статус" style="width:auto;min-height:36px">
+                {STATUSES.map((s) => <option value={s.key} selected={s.key === e.status}>{s.ru}</option>)}
+              </select>
+              <a class="adm-iconbtn" href={`/admin/events/${e.id}`} title="Открыть"><Icon name="edit" size={20} /></a>
+            </form>
+          </div>
+        ))
+      }
+      {!list.length && <div class="adm-empty md-body-medium">{q ? 'Ничего не нашлось' : 'Пусто'}</div>}
+    </div>
+  </section>
+</AdminLayout>

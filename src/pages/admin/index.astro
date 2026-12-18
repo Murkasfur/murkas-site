@@ -1,0 +1,163 @@
+---
+// Обзор: всё главное с одного взгляда - что ждёт решения, что сейчас на сайте, что скоро.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { loadSettings, fmtDay, torontoToday, size } from '../../lib/admin/kit';
+import { currentNow, SOURCE_RU } from '../../lib/admin/now';
+import { LIMITS, storageUsed } from '../../lib/media-core';
+import { listEvents, statusLabel } from '../../../bot/src/events';
+import { listSpecialDates, upcomingSpecialDates } from '../../lib/special-dates';
+import { pages } from '../../data/site';
+import { describe, deg } from '../../lib/weather';
+
+export const prerender = false;
+
+const PAGE_RU: Record<string, string> = { home: 'Главная', characters: 'Персонажи', fursuits: 'Фурсьюты', events: 'Ивенты', photos: 'Фото', arts: 'Арты', portfolio: 'Портфолио' };
+
+const s = await loadSettings();
+const today = torontoToday();
+const [{ now, weather }, events, dates, used, counts] = await Promise.all([
+  currentNow(s),
+  listEvents(env.DB),
+  listSpecialDates(env.DB),
+  storageUsed(env.DB),
+  env.DB.prepare(
+    `SELECT
+       (SELECT count(*) FROM media WHERE status = 'pending') AS pending,
+       (SELECT count(*) FROM media WHERE status = 'published' AND kind = 'photo') AS photos,
+       (SELECT count(*) FROM media WHERE status = 'published' AND kind = 'art') AS arts,
+       (SELECT count(*) FROM media WHERE status = 'rejected') AS rejected,
+       (SELECT count(*) FROM media WHERE status = 'published' AND published_at >= datetime('now', '-7 days')) AS week,
+       (SELECT count(*) FROM characters) AS chars,
+       (SELECT count(*) FROM looks) AS looks`,
+  ).first<{ pending: number; photos: number; arts: number; rejected: number; week: number; chars: number; looks: number }>(),
+]);
+const c = counts ?? { pending: 0, photos: 0, arts: 0, rejected: 0, week: 0, chars: 0, looks: 0 };
+const upcoming = events.filter((e) => (e.end_date ?? e.start_date ?? e.sort_key ?? '') >= today && !['cant', 'missed'].includes(e.status)).slice(0, 5);
+const toMark = events.filter((e) => (e.end_date ?? e.start_date ?? '9999') < today && ['full', 'partial', 'nosuit'].includes(e.status));
+const nextDates = upcomingSpecialDates(dates, today).slice(0, 4);
+const wip = pages.filter((p) => s.pages[p.key] === 'wip').map((p) => PAGE_RU[p.key] ?? p.key);
+const storagePct = Math.round((used / LIMITS.storageBytes) * 100);
+const wd = weather && describe(weather);
+const days = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
+---
+
+<AdminLayout title="Обзор" active="overview" subtitle="Всё главное по сайту на одном экране">
+  <section class="adm-grid">
+    <a class:list={['adm-card adm-stat', { 'is-alert': c.pending > 0 }]} href="/admin/media">
+      <span class="md-label-large adm-muted">Ждут модерации</span>
+      <span class="adm-stat__value">{c.pending}</span>
+      <span class="md-body-small adm-muted">{c.pending ? 'Открыть и решить' : 'Всё разобрано'}</span>
+    </a>
+    <a class="adm-card adm-stat" href="/admin/media?status=published">
+      <span class="md-label-large adm-muted">На сайте</span>
+      <span class="adm-stat__value">{c.photos + c.arts}</span>
+      <span class="md-body-small adm-muted">{c.photos} фото · {c.arts} артов · +{c.week} за неделю</span>
+    </a>
+    <div class:list={['adm-card adm-stat', { 'is-alert': storagePct >= LIMITS.storageWarn * 100 }]}>
+      <span class="md-label-large adm-muted">Хранилище R2</span>
+      <span class="adm-stat__value">{storagePct}%</span>
+      <span class="md-body-small adm-muted">{size(used)} из {size(LIMITS.storageBytes)}</span>
+    </div>
+    <a class="adm-card adm-stat" href="/admin/pages">
+      <span class="md-label-large adm-muted">Сайт</span>
+      <span class="adm-stat__value">{s.maintenance ? 'Закрыт' : 'Открыт'}</span>
+      <span class="md-body-small adm-muted">{wip.length ? `В работе: ${wip.join(', ')}` : 'Все страницы готовы'}</span>
+    </a>
+  </section>
+
+  <section class="adm-cols">
+    <div class="adm-card">
+      <div class="adm-card__head">
+        <h2 class="md-title-medium">Сейчас на сайте</h2>
+        <a class="md-btn md-btn--text md-btn--sm" href="/admin/home">Поменять</a>
+      </div>
+      <p class="md-title-large">{now.ru}</p>
+      <p class="md-body-medium adm-muted">{now.en}</p>
+      <div class="adm-actions">
+        <span class:list={['adm-pill', { 'is-warn': now.source === 'manual' }]}>Источник: {SOURCE_RU[now.source]}</span>
+        {wd && <span class="adm-pill">{wd.icon} {deg(weather!.temp)}, {wd.ru.toLowerCase()}</span>}
+        <span class="adm-pill"><Icon name="music_note" size={14} /> {s.vibe ? s.vibe.title || 'Без названия' : 'Вайб без звука'}</span>
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head">
+        <h2 class="md-title-medium">Нужно внимание</h2>
+      </div>
+      <div class="adm-list">
+        {c.pending > 0 && (
+          <a class="adm-row" href="/admin/media">
+            <Icon name="image" />
+            <div class="adm-row__main"><span class="md-body-large">{c.pending} файлов ждут проверки</span></div>
+            <Icon name="chevron_right" />
+          </a>
+        )}
+        {toMark.map((e) => (
+          <a class="adm-row" href={`/admin/events/${e.id}`}>
+            <Icon name="event" />
+            <div class="adm-row__main">
+              <span class="md-body-large">{e.title_ru}: был или нет?</span>
+              <span class="md-body-small adm-muted">Прошёл {fmtDay(e.end_date ?? e.start_date)}, стоит «{statusLabel(e.status)}»</span>
+            </div>
+            <Icon name="chevron_right" />
+          </a>
+        ))}
+        {s.manual && (
+          <a class="adm-row" href="/admin/home">
+            <Icon name="push_pin" />
+            <div class="adm-row__main">
+              <span class="md-body-large">Висит ручной статус</span>
+              <span class="md-body-small adm-muted">{s.manual.until ? 'Снимется сам' : 'Пока не снимешь'}</span>
+            </div>
+            <Icon name="chevron_right" />
+          </a>
+        )}
+        {storagePct >= LIMITS.storageWarn * 100 && (
+          <div class="adm-row"><Icon name="block" /><div class="adm-row__main"><span class="md-body-large">Хранилище почти заполнено</span></div></div>
+        )}
+        {!c.pending && !toMark.length && !s.manual && storagePct < LIMITS.storageWarn * 100 && <div class="adm-empty md-body-medium">Всё спокойно</div>}
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head">
+        <h2 class="md-title-medium">Скоро</h2>
+        <a class="md-btn md-btn--text md-btn--sm" href="/admin/events">Все ивенты</a>
+      </div>
+      <div class="adm-list">
+        {upcoming.map((e) => (
+          <a class="adm-row" href={`/admin/events/${e.id}`}>
+            <div class="adm-row__main">
+              <span class="md-body-large">{e.title_ru}</span>
+              <span class="md-body-small adm-muted">{e.start_date ? fmtDay(e.start_date) : `≈ ${e.approx_ru ?? ''}`} · {e.city_ru}</span>
+            </div>
+            <span class="adm-pill">{statusLabel(e.status)}</span>
+          </a>
+        ))}
+        {!upcoming.length && <div class="adm-empty md-body-medium">Впереди пусто</div>}
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head">
+        <h2 class="md-title-medium">Важные даты</h2>
+        <a class="md-btn md-btn--text md-btn--sm" href="/admin/dates">Все даты</a>
+      </div>
+      <div class="adm-list">
+        {nextDates.map((d) => (
+          <div class="adm-row">
+            <Icon name={d.icon} />
+            <div class="adm-row__main">
+              <span class="md-body-large">{typeof d.name === 'string' ? d.name : d.name.ru}</span>
+              <span class="md-body-small adm-muted">{d.hasDay ? fmtDay(d.date) : d.date.slice(0, 7)}</span>
+            </div>
+            <span class:list={['adm-pill', { 'is-good': d.isToday }]}>{d.isToday ? 'сегодня' : d.hasDay ? `через ${days(d.date)} дн.` : 'в этом месяце'}</span>
+          </div>
+        ))}
+        {!nextDates.length && <div class="adm-empty md-body-medium">Дат нет</div>}
+      </div>
+    </div>
+  </section>
+</AdminLayout>
