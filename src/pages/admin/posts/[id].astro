@@ -1,0 +1,419 @@
+---
+// Редактор поста: медиа, текст RU/EN с переводом DeepSeek, теги, 18+, платформы.
+// Любая кнопка сначала сохраняет всё, что набрано, потом делает своё.
+import AdminLayout from '../../../components/admin/AdminLayout.astro';
+import Icon from '../../../components/Icon.astro';
+import { handlePost, done, str, fmtDateTime, size } from '../../../lib/admin/kit';
+import {
+  getPost, savePost, saveTargets, deletePost, addMedia, removeMedia, moveMedia, translate, shorten, suggestTags,
+  publish, sendTo, updateTelegram, markManual, setOwnText, loadConfig, canAuto, secrets, type Full,
+} from '../../../lib/admin/studio';
+import { PLATFORMS, platform, textFor, lengthFor, parseTags, type Lang, type PlatformKey } from '../../../lib/posts-core';
+import { env } from 'cloudflare:workers';
+
+export const prerender = false;
+
+const id = Astro.params.id ?? '';
+let full = await getPost(id);
+if (!full) return new Response('Not found', { status: 404 });
+
+const NAMES = Object.fromEntries(PLATFORMS.map((p) => [p.key, p.name])) as Record<PlatformKey, string>;
+const pk = (s: string) => (platform(s)?.key ?? null) as PlatformKey | null;
+
+/** Сохранить всё из формы и перечитать пост */
+async function saveAll(f: FormData): Promise<Full> {
+  const lang: Lang = f.get('lang') === 'en' ? 'en' : 'ru';
+  const tr = String(f.get('translation') ?? 'auto');
+  await savePost(full!, {
+    lang,
+    text_ru: str(f, 'text_ru', 20000),
+    text_en: str(f, 'text_en', 20000),
+    tags: str(f, 'tags', 1000),
+    sensitive: f.get('sensitive') === '1',
+    pinned: f.get('pinned') === '1',
+    translation: tr === 'off' ? 'off' : tr === 'checked' ? 'checked' : 'auto',
+  });
+  await saveTargets(id, f);
+  for (const pl of PLATFORMS) if (f.has(`own_${pl.key}`)) await setOwnText(id, pl.key, str(f, `own_${pl.key}`, 20000));
+  full = (await getPost(id))!;
+  return full;
+}
+
+const res = await handlePost(Astro, {
+  async save(f) {
+    await saveAll(f);
+    return 'Сохранило';
+  },
+  async upload(f) {
+    await saveAll(f);
+    const files = f.getAll('files').filter((x): x is File => x instanceof File && x.size > 0);
+    if (!files.length) return { ok: false, text: 'Выбери файлы' };
+    const r = await addMedia(id, files);
+    return r.errors.length ? { ok: r.added > 0, text: `Добавлено: ${r.added}. ${r.errors.join('; ')}` } : `Добавлено файлов: ${r.added}`;
+  },
+  async mdel(f, mid) {
+    await saveAll(f);
+    await removeMedia(id, mid);
+    return 'Файл убран';
+  },
+  async mleft(f, mid) {
+    await saveAll(f);
+    await moveMedia(id, mid, -1);
+    return 'Порядок обновлён';
+  },
+  async mright(f, mid) {
+    await saveAll(f);
+    await moveMedia(id, mid, 1);
+    return 'Порядок обновлён';
+  },
+  async translate(f) {
+    const p = (await saveAll(f)).post;
+    const out = await translate(await loadConfig(), p, str(f, 'note', 500));
+    const to = p.lang === 'ru' ? 'text_en' : 'text_ru';
+    await env.DB.prepare(`UPDATE posts SET ${to} = ?, tr_stale = 0, translation = 'auto', updated_at = datetime('now') WHERE id = ?`).bind(out, id).run();
+    return 'Перевод готов, проверь его';
+  },
+  async tags(f) {
+    const p = (await saveAll(f)).post;
+    const got = await suggestTags(await loadConfig(), p);
+    const merged = parseTags([p.tags ?? '', ...got].join(','));
+    await env.DB.prepare(`UPDATE posts SET tags = ? WHERE id = ?`).bind(merged.join(', ') || null, id).run();
+    return got.length ? `Добавлены теги: ${got.map((x) => `#${x}`).join(' ')}. Лишние просто сотри` : 'Теги не придумались';
+  },
+  async shorten(f, k) {
+    const ff = await saveAll(f);
+    const key = pk(k);
+    const t = ff.targets.find((x) => x.platform === key);
+    if (!key || !t) return { ok: false, text: '?' };
+    const pl = platform(key)!;
+    const src = textFor(ff.post, { ...pl, hashtags: false }, t.lang, t.text);
+    const out = await shorten(await loadConfig(), src, Math.floor(pl.limit * 0.9) - 40, t.lang);
+    await setOwnText(id, key, out);
+    return `Свой текст для ${pl.name} готов`;
+  },
+  async ownclear(f, k) {
+    await saveAll(f);
+    const key = pk(k);
+    if (key) await setOwnText(id, key, null);
+    return 'Снова общий текст';
+  },
+  async publish(f) {
+    const ff = await saveAll(f);
+    if (!ff.post.text_ru && !ff.post.text_en && !ff.media.length) return { ok: false, text: 'Пустой пост' };
+    const r = await publish(await loadConfig(), ff);
+    const bad = r.filter((x) => !x.ok);
+    const good = r.filter((x) => x.ok).map((x) => NAMES[x.k]);
+    const text = ['На сайте', ...good].join(', ') + (bad.length ? `. Не вышло: ${bad.map((x) => `${NAMES[x.k]} (${x.error})`).join('; ')}` : '');
+    return { ok: !bad.length, text };
+  },
+  async send(f, k) {
+    const ff = await saveAll(f);
+    const key = pk(k);
+    if (!key) return { ok: false, text: '?' };
+    if (ff.post.status !== 'published') return { ok: false, text: 'Сначала опубликуй пост на сайте' };
+    const r = await sendTo(await loadConfig(), ff, key);
+    return r.ok ? `${NAMES[key]}: вышло` : { ok: false, text: `${NAMES[key]}: ${r.error}` };
+  },
+  async tgupdate(f) {
+    const ff = await saveAll(f);
+    const t = ff.targets.find((x) => x.platform === 'telegram');
+    if (!t) return { ok: false, text: '?' };
+    await updateTelegram(await loadConfig(), ff, t);
+    return 'Текст в Telegram обновлён';
+  },
+  async mark(f, k) {
+    await saveAll(f);
+    const key = pk(k);
+    const url = str(f, `url_${k}`, 500);
+    if (!key) return { ok: false, text: '?' };
+    if (url && !/^https:\/\//.test(url)) return { ok: false, text: 'Ссылка должна начинаться с https://' };
+    await markManual(id, key, url);
+    return url ? `${NAMES[key]}: отмечено, ссылка появится под постом` : `${NAMES[key]}: отметка снята`;
+  },
+  async hide(f) {
+    await saveAll(f);
+    await env.DB.prepare(`UPDATE posts SET status = 'hidden' WHERE id = ?`).bind(id).run();
+    return 'Пост скрыт с сайта. В соцсетях он остался';
+  },
+  async unhide(f) {
+    await saveAll(f);
+    await env.DB.prepare(`UPDATE posts SET status = 'published' WHERE id = ?`).bind(id).run();
+    return 'Пост снова на сайте';
+  },
+  async delete() {
+    await deletePost(full!);
+    return done(Astro, 'Пост удалён с сайта. Из соцсетей удаляй вручную', '/admin/posts');
+  },
+});
+if (res) return res;
+
+const { post, media, targets } = full;
+const sec = secrets();
+const hasVideo = media.some((m) => m.kind === 'video');
+const blocked = (k: PlatformKey) => {
+  const pl = platform(k)!;
+  if (pl.needs === 'media' && !media.length) return 'нужно фото или видео';
+  if (pl.needs === 'video' && !hasVideo) return 'нужно видео';
+  if (k === 'telegram' && !sec.tg) return 'нет токена бота';
+  if (k === 'bluesky' && !sec.bsky) return 'нет пароля приложения';
+  return null;
+};
+const fileName = (m: { r2_key: string }) => m.r2_key.split('/').pop()!;
+const orig: Lang = post.lang;
+const other: Lang = orig === 'ru' ? 'en' : 'ru';
+const STATUS: Record<string, [string, string]> = { draft: ['Черновик', ''], published: ['На сайте', 'is-good'], hidden: ['Скрыт с сайта', 'is-warn'] };
+const postJson = JSON.stringify({ lang: post.lang, text_ru: post.text_ru, text_en: post.text_en, tags: post.tags });
+---
+
+<AdminLayout title={post.status === 'draft' ? 'Новый пост' : 'Пост'} active="posts" subtitle={`${STATUS[post.status][0]} · изменён ${fmtDateTime(post.updated_at)}${post.published_at ? ` · вышел ${fmtDateTime(post.published_at)}` : ''}${post.status === 'published' ? ` · ${post.views} просмотров на сайте` : ''}`}>
+  <a slot="actions" class="md-btn md-btn--text" href="/admin/posts"><Icon name="arrow_back" size={18} />Все посты</a>
+  {post.status !== 'draft' && <a slot="actions" class="md-btn md-btn--outlined" href={`/ru/posts/${post.id}`} target="_blank" rel="noopener"><Icon name="open_in_new" size={18} />На сайте</a>}
+
+  <form method="post" enctype="multipart/form-data" class="adm-cols st" id="post" data-post={postJson}>
+    <input type="hidden" name="_action" value="save" />
+
+    <div class="adm-form">
+      <section class="adm-card">
+        <div class="adm-card__head"><h2 class="md-title-medium">Фото и видео</h2><span class="md-body-small adm-muted">Первое - обложка. До 10 в Telegram, до 4 фото в Bluesky</span></div>
+        {
+          media.length > 0 && (
+            <div class="st-media">
+              {media.map((m, i) => (
+                <div class="st-media__item">
+                  {m.kind === 'video' ? (
+                    <video src={`/media/${fileName(m)}`} preload="metadata" muted class="st-media__img" />
+                  ) : (
+                    <img src={`/media/${fileName(m)}?w=400`} alt="" class:list={['st-media__img', { 'is-blur': post.sensitive }]} />
+                  )}
+                  <div class="st-media__tools">
+                    <button class="adm-iconbtn" name="_action" value={`mleft:${m.id}`} disabled={i === 0} title="Левее"><Icon name="chevron_left" size={18} /></button>
+                    <span class="md-label-small adm-muted" title={m.kind === "video" ? "видео" : "фото"}>{m.kind === "video" ? "▶ " : ""}{size(m.bytes ?? 0)}</span>
+                    <button class="adm-iconbtn" name="_action" value={`mright:${m.id}`} disabled={i === media.length - 1} title="Правее"><Icon name="chevron_right" size={18} /></button>
+                    <button class="adm-iconbtn is-danger" name="_action" value={`mdel:${m.id}`} title="Убрать" data-confirm="Убрать файл из поста?"><Icon name="delete" size={18} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        }
+        <div class="adm-actions">
+          <input type="file" name="files" multiple accept="image/*,video/mp4,video/quicktime,video/webm" />
+          <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="upload"><Icon name="add_photo" size={18} />Добавить</button>
+        </div>
+        <small class="md-body-small adm-muted">Фото до 25 МБ, видео до 90 МБ (MP4, MOV, WebM)</small>
+      </section>
+
+      <section class="adm-card adm-form">
+        <div class="adm-card__head">
+          <h2 class="md-title-medium">Текст</h2>
+          <div class="adm-actions">
+            <span class="md-label-large adm-muted">Пишу на</span>
+            <label class="adm-check"><input type="radio" name="lang" value="ru" checked={orig === 'ru'} data-lang />RU</label>
+            <label class="adm-check"><input type="radio" name="lang" value="en" checked={orig === 'en'} data-lang />EN</label>
+          </div>
+        </div>
+        <label class="adm-field">
+          <span>{orig === 'ru' ? 'По-русски (оригинал)' : 'English (original)'}</span>
+          <textarea name={`text_${orig}`} rows="8" data-text={orig}>{(orig === 'ru' ? post.text_ru : post.text_en) ?? ''}</textarea>
+        </label>
+        <label class="adm-field">
+          <span>
+            {other === 'en' ? 'English (перевод)' : 'По-русски (перевод)'}
+            {post.tr_stale ? <span class="adm-pill is-warn" style="margin-left:6px">устарел</span> : null}
+            {post.translation === 'checked' ? <span class="adm-pill is-good" style="margin-left:6px">проверен</span> : null}
+          </span>
+          <textarea name={`text_${other}`} rows="8" data-text={other} placeholder={post.translation === 'off' ? 'Перевод выключен' : 'Нажми «Перевести»'}>{(other === 'ru' ? post.text_ru : post.text_en) ?? ''}</textarea>
+        </label>
+        <div class="adm-fields">
+          <label class="adm-field"><span>Что поправить в переводе</span><input class="adm-input" name="note" maxlength="500" placeholder="например: проще, без «awesome»" /></label>
+          <label class="adm-field"><span>Перевод</span>
+            <select name="translation">
+              <option value="auto" selected={post.translation === 'auto'}>Авто (DeepSeek)</option>
+              <option value="checked" selected={post.translation === 'checked'}>Проверен</option>
+              <option value="off" selected={post.translation === 'off'}>Не переводить</option>
+            </select>
+          </label>
+        </div>
+        <div class="adm-actions">
+          <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="translate" disabled={!sec.deepseek} title={sec.deepseek ? '' : 'Нет ключа DEEPSEEK_API_KEY'}><Icon name="translate" size={18} />Перевести</button>
+          <small class="md-body-small adm-muted">С комментарием перевод переделается по нему</small>
+        </div>
+        <label class="adm-field">
+          <span>Теги</span>
+          <input class="adm-input" name="tags" value={post.tags ?? ''} placeholder="furry, fursuit, Toronto" data-tags />
+          <small>Через запятую, без #. В Telegram не попадают, в остальные соцсети идут хэштегами в конце</small>
+        </label>
+        <div class="adm-actions">
+          <button class="md-btn md-btn--text md-btn--sm" name="_action" value="tags" disabled={!sec.deepseek}><Icon name="auto_awesome" size={18} />Предложить теги</button>
+        </div>
+        <div class="adm-actions">
+          <label class="adm-check"><input type="checkbox" name="sensitive" value="1" checked={!!post.sensitive} />18+ намёки: на сайте размыто, в Telegram под спойлером</label>
+          <label class="adm-check"><input type="checkbox" name="pinned" value="1" checked={!!post.pinned} />Закрепить в ленте</label>
+        </div>
+      </section>
+    </div>
+
+    <div class="adm-form">
+      <section class="adm-card">
+        <div class="adm-card__head"><h2 class="md-title-medium">Куда</h2><span class="md-body-small adm-muted">Сайт - всегда</span></div>
+        <div class="adm-list">
+          {
+            PLATFORMS.map((pl) => {
+              const t = targets.find((x) => x.platform === pl.key)!;
+              const why = blocked(pl.key);
+              const final = textFor(post, pl, t.lang, t.text);
+              const len = lengthFor(pl, final);
+              const limit = media.length && pl.captionLimit ? pl.captionLimit : pl.limit;
+              return (
+                <div class="st-target" data-pl={pl.key}>
+                  <div class="adm-row" style="border:0;padding:6px 0">
+                    <label class="adm-switch">
+                      <input type="checkbox" name={`on_${pl.key}`} value="1" checked={!!t.enabled} />
+                      <span class="adm-switch__track" />
+                    </label>
+                    <div class="adm-row__main">
+                      <span class="md-title-small">{pl.name}</span>
+                      <span class="md-body-small adm-muted">
+                        {pl.mode === 'auto' && canAuto(pl.key) ? 'выкладывается само' : 'вручную, текст и файлы готовы'}
+                        {why ? ` · ${why}` : ''}
+                      </span>
+                    </div>
+                    <select name={`lang_${pl.key}`} style="width:auto;min-height:32px;padding:4px 8px" data-plang>
+                      <option value="ru" selected={t.lang === 'ru'}>RU</option>
+                      <option value="en" selected={t.lang === 'en'}>EN</option>
+                    </select>
+                    <span class:list={['adm-pill', len > limit ? 'is-bad' : '']} data-count data-limit={limit}>{len}/{limit}</span>
+                  </div>
+                  {t.status === 'done' && (
+                    <div class="adm-actions">
+                      <span class="adm-pill is-good"><Icon name="check" size={12} />вышло {fmtDateTime(t.updated_at)}</span>
+                      {t.url && <a class="md-btn md-btn--text md-btn--sm" href={t.url} target="_blank" rel="noopener">Открыть<Icon name="open_in_new" size={16} /></a>}
+                      {pl.key === 'telegram' && <button class="md-btn md-btn--text md-btn--sm" name="_action" value="tgupdate">Обновить текст</button>}
+                    </div>
+                  )}
+                  {t.status === 'error' && (
+                    <div class="adm-actions">
+                      <span class="adm-pill is-bad" title={t.error ?? ''}>ошибка</span>
+                      <span class="md-body-small" style="color:var(--md-error)">{t.error}</span>
+                    </div>
+                  )}
+                  {!!t.enabled && pl.mode === 'auto' && canAuto(pl.key) && t.status !== 'done' && post.status === 'published' && !why && (
+                    <div class="adm-actions">
+                      <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`send:${pl.key}`}><Icon name="send" size={16} />{t.status === 'error' ? 'Повторить' : 'Выложить'}</button>
+                    </div>
+                  )}
+                  {!!t.enabled && (pl.mode === 'copy' || !canAuto(pl.key)) && (
+                    <details class="adm-more st-copy">
+                      <summary>Карточка для выкладки</summary>
+                      <div class="adm-form">
+                        <textarea readonly rows="5" data-final>{final}</textarea>
+                        <div class="adm-actions">
+                          <button type="button" class="md-btn md-btn--tonal md-btn--sm" data-copy><Icon name="content_copy" size={16} />Копировать текст</button>
+                          {pl.open && <a class="md-btn md-btn--text md-btn--sm" href={pl.open(final)} target="_blank" rel="noopener" data-open>Открыть {pl.name}<Icon name="open_in_new" size={16} /></a>}
+                        </div>
+                        {media.length > 0 && (
+                          <div class="adm-actions">
+                            {media.map((m, i) => <a class="md-btn md-btn--outlined md-btn--sm" href={`/media/${fileName(m)}`} download={`murkas-${post.id}-${i + 1}.${fileName(m).split('.').pop()}`}><Icon name="download" size={16} />{m.kind === 'video' ? 'Видео' : 'Фото'} {i + 1}</a>)}
+                          </div>
+                        )}
+                        <div class="adm-form--inline">
+                          <label class="adm-field" style="flex:1"><span>Ссылка на вышедший пост</span><input class="adm-input" name={`url_${pl.key}`} value={t.status === 'done' ? t.url ?? '' : ''} placeholder="https://" /></label>
+                          <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`mark:${pl.key}`}>Отметить</button>
+                        </div>
+                      </div>
+                    </details>
+                  )}
+                  {!!t.enabled && (
+                    <details class="adm-more" open={!!t.text}>
+                      <summary>{t.text ? 'Свой текст для этой платформы' : 'Сделать свой текст'}</summary>
+                      <div class="adm-form">
+                        <textarea name={`own_${pl.key}`} rows="4" placeholder="Пусто = общий текст поста">{t.text ?? ''}</textarea>
+                        <div class="adm-actions">
+                          <button class="md-btn md-btn--text md-btn--sm" name="_action" value={`shorten:${pl.key}`} disabled={!sec.deepseek}><Icon name="auto_awesome" size={16} />Сократить ИИ</button>
+                          {t.text && <button class="md-btn md-btn--text md-btn--sm" name="_action" value={`ownclear:${pl.key}`}>Вернуть общий</button>}
+                        </div>
+                      </div>
+                    </details>
+                  )}
+                </div>
+              );
+            })
+          }
+        </div>
+      </section>
+    </div>
+
+    <div class="adm-bar" style="grid-column:1/-1">
+      <button class="md-btn md-btn--tonal">Сохранить</button>
+      {
+        post.status === 'draft' ? (
+          <button class="md-btn md-btn--filled" name="_action" value="publish" data-confirm="Опубликовать на сайт и во включённые соцсети, где выкладывается само?"><Icon name="send" size={18} />Опубликовать</button>
+        ) : post.status === 'published' ? (
+          <>
+            <button class="md-btn md-btn--filled" name="_action" value="publish"><Icon name="send" size={18} />Выложить, где ещё нет</button>
+            <button class="md-btn md-btn--text" name="_action" value="hide">Скрыть с сайта</button>
+          </>
+        ) : (
+          <button class="md-btn md-btn--filled" name="_action" value="unhide">Вернуть на сайт</button>
+        )
+      }
+      <span style="flex:1" />
+      <button class="md-btn md-btn--text" name="_action" value="delete" data-confirm="Удалить пост с сайта насовсем? Из соцсетей он не пропадёт.">Удалить</button>
+    </div>
+  </form>
+
+  <script>
+    import { PLATFORMS, textFor, lengthFor, type Lang } from '../../../lib/posts-core';
+    const form = document.getElementById('post') as HTMLFormElement | null;
+    if (form) {
+      const val = (sel: string) => (form.querySelector(sel) as HTMLTextAreaElement | HTMLInputElement | null)?.value ?? '';
+      const recount = () => {
+        const p = { lang: (val('[data-lang]:checked') || 'ru') as Lang, text_ru: val('[data-text="ru"]') || null, text_en: val('[data-text="en"]') || null, tags: val('[data-tags]') || null };
+        for (const pl of PLATFORMS) {
+          const row = form.querySelector<HTMLElement>(`[data-pl="${pl.key}"]`);
+          if (!row) continue;
+          const lang = (row.querySelector<HTMLSelectElement>('[data-plang]')?.value ?? 'ru') as Lang;
+          const own = row.querySelector<HTMLTextAreaElement>(`[name="own_${pl.key}"]`)?.value.trim() || null;
+          const text = textFor(p, pl, lang, own);
+          const c = row.querySelector<HTMLElement>('[data-count]');
+          if (c) {
+            const lim = Number(c.dataset.limit);
+            const n = lengthFor(pl, text);
+            c.textContent = `${n}/${lim}`;
+            c.classList.toggle('is-bad', n > lim);
+          }
+          const fin = row.querySelector<HTMLTextAreaElement>('[data-final]');
+          if (fin) fin.value = text;
+          const open = row.querySelector<HTMLAnchorElement>('[data-open]');
+          if (open && pl.open) open.href = pl.open(text);
+        }
+      };
+      form.addEventListener('input', recount);
+      form.addEventListener('change', recount);
+      form.addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-copy]');
+        if (!b) return;
+        const fin = b.closest('.st-copy')?.querySelector<HTMLTextAreaElement>('[data-final]');
+        if (!fin) return;
+        navigator.clipboard.writeText(fin.value).then(() => {
+          const old = b.lastChild!.textContent;
+          b.lastChild!.textContent = 'Скопировано';
+          setTimeout(() => (b.lastChild!.textContent = old), 1500);
+        });
+      });
+      // смена языка оригинала: подписи полей меняются после сохранения
+      form.querySelectorAll('[data-lang]').forEach((r) => r.addEventListener('change', () => form.requestSubmit()));
+    }
+  </script>
+</AdminLayout>
+
+<style is:global>
+  .st-media { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .st-media__item { display: grid; gap: 4px; }
+  .st-media__img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: var(--md-surface-container-high); }
+  .st-media__img.is-blur { filter: blur(8px); }
+  .st-media__tools { display: flex; align-items: center; justify-content: space-between; }
+  .st-target { padding: 8px 0; border-top: 1px solid var(--md-outline-variant); display: grid; gap: 6px; }
+  .st-target:first-child { border-top: 0; }
+  .st .adm-bar { position: sticky; }
+</style>

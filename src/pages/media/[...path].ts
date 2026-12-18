@@ -1,4 +1,4 @@
-// Опубликованные фото и арты: GET /media/<id>.<ext>
+// Опубликованные фото и арты, картинки и видео постов: GET /media/<id>.<ext>
 // Лежат в R2 под media/ (туда попадает только принятое модератором).
 //   ?w=400|800|1600 - уменьшенная копия в WebP (через Cloudflare Images; первые 5000 разных в месяц бесплатно)
 //   без ?w          - оригинал (кнопка «Скачать»)
@@ -13,8 +13,34 @@ type Images = {
   input(s: ReadableStream): { transform(o: object): { output(o: object): Promise<{ response(): Response }> } };
 };
 
-export const GET: APIRoute = async ({ params, url }) => {
+/** Видео постов: отдаём кусками (Range), иначе Safari и перемотка не работают */
+async function video(path: string, request: Request) {
+  const range = request.headers.get('range');
+  const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+  const head = await env.MEDIA.head(`media/${path}`);
+  if (!head) return new Response('Not found', { status: 404 });
+  const size = head.size;
+  const h = new Headers({ 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable', etag: head.httpEtag });
+  head.writeHttpMetadata(h);
+  if (!m || (!m[1] && !m[2])) {
+    const obj = await env.MEDIA.get(`media/${path}`);
+    if (!obj) return new Response('Not found', { status: 404 });
+    h.set('content-length', String(size));
+    return new Response(obj.body, { headers: h });
+  }
+  let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start >= size || start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+  const obj = await env.MEDIA.get(`media/${path}`, { range: { offset: start, length: end - start + 1 } });
+  if (!obj) return new Response('Not found', { status: 404 });
+  h.set('content-range', `bytes ${start}-${end}/${size}`);
+  h.set('content-length', String(end - start + 1));
+  return new Response(obj.body, { status: 206, headers: h });
+}
+
+export const GET: APIRoute = async ({ params, url, request }) => {
   const path = params.path ?? '';
+  if (/^[a-z0-9]{6,20}\.(mp4|mov|webm)$/.test(path)) return video(path, request);
   if (!/^[a-z0-9]{6,20}\.(jpg|png|webp|gif)$/.test(path)) return new Response('Not found', { status: 404 });
   const w = WIDTHS.includes(Number(url.searchParams.get('w'))) && !path.endsWith('.gif') ? Number(url.searchParams.get('w')) : 0;
 

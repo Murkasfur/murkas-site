@@ -1,0 +1,146 @@
+// Метрики: свои счётчики из D1 и, если настроено, Cloudflare Web Analytics.
+// Для Web Analytics нужны (npx wrangler secret put ...):
+//   CF_API_TOKEN  - токен с правом Account Analytics: Read
+//   CF_ACCOUNT_ID - id аккаунта (в адресе дашборда)
+//   CF_SITE_TAG   - site tag сайта в Web Analytics (Web Analytics -> murkas.net -> Manage site -> в сниппете "token")
+import { env } from 'cloudflare:workers';
+
+const vars = env as unknown as Record<string, string | undefined>;
+
+export type Period = '7d' | '30d' | '90d' | 'all';
+export const PERIODS: { key: Period; label: string; days: number }[] = [
+  { key: '7d', label: '7 дней', days: 7 },
+  { key: '30d', label: '30 дней', days: 30 },
+  { key: '90d', label: '90 дней', days: 90 },
+  { key: 'all', label: 'Всё время', days: 0 },
+];
+
+export type Bucket = { key: string; label: string; from: string; to: string };
+export type Series = { key: string; label: string; values: number[]; total: number; prev: number | null };
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 864e5);
+const MON = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+
+/** Окно графика: дни для 7/30/90, месяцы для «всего времени». off = на сколько окон назад */
+export function buckets(p: Period, off: number, first: string | null): Bucket[] {
+  const today = new Date(`${iso(new Date())}T00:00:00Z`);
+  if (p === 'all') {
+    const start = first ? new Date(`${first.slice(0, 7)}-01T00:00:00Z`) : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+    const out: Bucket[] = [];
+    for (let d = start; d <= today; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+      const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+      out.push({ key: iso(d).slice(0, 7), label: `${MON[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`, from: iso(d), to: iso(addDays(next, -1)) });
+    }
+    return out.slice(-36);
+  }
+  const days = PERIODS.find((x) => x.key === p)!.days;
+  const end = addDays(today, -off * days);
+  return [...Array(days)].map((_, i) => {
+    const d = addDays(end, i - days + 1);
+    return { key: iso(d), label: `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`, from: iso(d), to: iso(d) };
+  });
+}
+
+/** Сумма по корзинам из строк (day, n) */
+function fill(b: Bucket[], rows: { day: string; n: number }[]) {
+  return b.map((x) => rows.filter((r) => r.day >= x.from && r.day <= x.to).reduce((a, r) => a + r.n, 0));
+}
+
+export async function ownSeries(b: Bucket[]) {
+  const from = b[0].from;
+  const to = b[b.length - 1].to;
+  const span = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  const pFrom = iso(addDays(new Date(`${from}T00:00:00Z`), -span));
+  const q = (sql: string) => env.DB.prepare(sql).bind(pFrom, to);
+  const [clicks, views, uploads, posts] = await env.DB.batch([
+    q(`SELECT date(at) AS day, count(*) AS n FROM link_clicks WHERE date(at) BETWEEN ? AND ? GROUP BY day`),
+    q(`SELECT day, sum(n) AS n FROM post_views WHERE day BETWEEN ? AND ? GROUP BY day`),
+    q(`SELECT date(uploaded_at) AS day, count(*) AS n FROM media WHERE status != 'uploading' AND date(uploaded_at) BETWEEN ? AND ? GROUP BY day`),
+    q(`SELECT date(published_at) AS day, count(*) AS n FROM posts WHERE published_at IS NOT NULL AND date(published_at) BETWEEN ? AND ? GROUP BY day`),
+  ]);
+  const mk = (key: string, label: string, rows: unknown[]): Series => {
+    const r = rows as { day: string; n: number }[];
+    const values = fill(b, r);
+    const prev = r.filter((x) => x.day < from).reduce((a, x) => a + x.n, 0);
+    return { key, label, values, total: values.reduce((a, n) => a + n, 0), prev };
+  };
+  return [
+    mk('views', 'Просмотры постов', views.results),
+    mk('clicks', 'Переходы по ссылкам', clicks.results),
+    mk('uploads', 'Присланные фото и арты', uploads.results),
+    mk('posts', 'Новые посты', posts.results),
+  ];
+}
+
+/** Самая ранняя дата, с которой есть данные (для «всего времени») */
+export async function firstDay() {
+  return env.DB.prepare(
+    `SELECT min(d) AS d FROM (SELECT min(date(at)) AS d FROM link_clicks UNION ALL SELECT min(day) FROM post_views
+     UNION ALL SELECT min(date(uploaded_at)) FROM media UNION ALL SELECT min(date(published_at)) FROM posts)`,
+  ).first<string>('d');
+}
+
+export async function tops(from: string, to: string) {
+  const [links, posts, countries, refs] = await env.DB.batch([
+    env.DB.prepare(`SELECT l.id, l.title, count(*) AS n FROM link_clicks c JOIN links l ON l.id = c.link_id WHERE date(c.at) BETWEEN ? AND ? GROUP BY l.id ORDER BY n DESC LIMIT 8`).bind(from, to),
+    env.DB.prepare(`SELECT p.id, coalesce(p.text_ru, p.text_en, '') AS text, sum(v.n) AS n FROM post_views v JOIN posts p ON p.id = v.post_id WHERE v.day BETWEEN ? AND ? GROUP BY p.id ORDER BY n DESC LIMIT 8`).bind(from, to),
+    env.DB.prepare(`SELECT country AS k, count(*) AS n FROM link_clicks WHERE date(at) BETWEEN ? AND ? GROUP BY country ORDER BY n DESC LIMIT 8`).bind(from, to),
+    env.DB.prepare(`SELECT referer AS k, count(*) AS n FROM link_clicks WHERE date(at) BETWEEN ? AND ? GROUP BY referer ORDER BY n DESC LIMIT 8`).bind(from, to),
+  ]);
+  return {
+    links: links.results as { id: string; title: string | null; n: number }[],
+    posts: posts.results as { id: string; text: string; n: number }[],
+    countries: countries.results as { k: string | null; n: number }[],
+    refs: refs.results as { k: string | null; n: number }[],
+  };
+}
+
+// ---------- Cloudflare Web Analytics ----------
+
+export const cfConfigured = () => !!(vars.CF_API_TOKEN && vars.CF_ACCOUNT_ID && vars.CF_SITE_TAG);
+
+async function gql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  const res = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${vars.CF_API_TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  });
+  const j = (await res.json()) as { data?: T; errors?: { message: string }[] | null };
+  if (j.errors?.length) throw new Error(j.errors[0].message);
+  if (!j.data) throw new Error(`Cloudflare ${res.status}`);
+  return j.data;
+}
+
+type Group = { count: number; sum: { visits: number }; dimensions: Record<string, string> };
+
+/** Визиты и просмотры страниц по дням + топы. Cloudflare хранит эти данные около 6 месяцев */
+export async function cfAnalytics(from: string, to: string) {
+  const q = `query($a: string!, $f: AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject!) {
+    viewer { accounts(filter: { accountTag: $a }) {
+      days: rumPageloadEventsAdaptiveGroups(limit: 1000, filter: $f, orderBy: [date_ASC]) { count sum { visits } dimensions { date } }
+      paths: rumPageloadEventsAdaptiveGroups(limit: 10, filter: $f, orderBy: [count_DESC]) { count sum { visits } dimensions { requestPath } }
+      countries: rumPageloadEventsAdaptiveGroups(limit: 8, filter: $f, orderBy: [sum_visits_DESC]) { count sum { visits } dimensions { countryName } }
+      refs: rumPageloadEventsAdaptiveGroups(limit: 8, filter: $f, orderBy: [sum_visits_DESC]) { count sum { visits } dimensions { refererHost } }
+    } } }`;
+  // старше ~6 месяцев данных нет, а запрос с такой датой падает
+  const min = iso(addDays(new Date(), -180));
+  const f = { AND: [{ date_geq: from < min ? min : from, date_leq: to }, { siteTag: vars.CF_SITE_TAG }, { bot: 0 }] };
+  const d = await gql<{ viewer: { accounts: { days: Group[]; paths: Group[]; countries: Group[]; refs: Group[] }[] } }>(q, { a: vars.CF_ACCOUNT_ID, f });
+  const a = d.viewer.accounts[0];
+  return {
+    days: a.days.map((g) => ({ day: g.dimensions.date, views: g.count, visits: g.sum.visits })),
+    paths: a.paths.map((g) => ({ k: g.dimensions.requestPath, n: g.count })),
+    countries: a.countries.map((g) => ({ k: g.dimensions.countryName, n: g.sum.visits })),
+    refs: a.refs.map((g) => ({ k: g.dimensions.refererHost || 'напрямую', n: g.sum.visits })),
+  };
+}
+
+export function cfSeries(b: Bucket[], days: { day: string; views: number; visits: number }[]): Series[] {
+  const v = fill(b, days.map((d) => ({ day: d.day, n: d.visits })));
+  const p = fill(b, days.map((d) => ({ day: d.day, n: d.views })));
+  return [
+    { key: 'visits', label: 'Визиты', values: v, total: v.reduce((a, n) => a + n, 0), prev: null },
+    { key: 'pageviews', label: 'Просмотры страниц', values: p, total: p.reduce((a, n) => a + n, 0), prev: null },
+  ];
+}

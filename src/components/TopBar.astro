@@ -10,7 +10,7 @@ interface Props {
 const { lang, active } = Astro.props;
 const t = useTranslations(lang);
 // Иконки пунктов в меню-шторке на телефоне
-const icons = { home: 'home', characters: 'person', fursuits: 'pets', events: 'place', photos: 'photo_camera', arts: 'palette', portfolio: 'work' } as const;
+const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette', portfolio: 'work' } as const;
 ---
 
 <header class="container topbar-wrap">

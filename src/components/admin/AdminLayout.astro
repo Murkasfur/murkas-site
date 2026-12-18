@@ -22,7 +22,7 @@ const groups: { title?: string; items: Item[] }[] = [
   {
     title: 'Контент',
     items: [
-      { key: 'posts', label: 'Посты', icon: 'article' },
+      { key: 'posts', label: 'Посты', icon: 'article', href: '/admin/posts' },
       { key: 'media', label: 'Медиа', icon: 'image', href: '/admin/media' },
       { key: 'events', label: 'Ивенты', icon: 'event', href: '/admin/events' },
       { key: 'dates', label: 'Важные даты', icon: 'cake', href: '/admin/dates' },
@@ -41,8 +41,8 @@ const groups: { title?: string; items: Item[] }[] = [
   {
     title: 'Трафик',
     items: [
-      { key: 'links', label: 'Ссылки', icon: 'link' },
-      { key: 'metrics', label: 'Метрики', icon: 'bar_chart' },
+      { key: 'links', label: 'Ссылки', icon: 'link', href: '/admin/links' },
+      { key: 'metrics', label: 'Метрики', icon: 'bar_chart', href: '/admin/metrics' },
     ],
   },
 ];

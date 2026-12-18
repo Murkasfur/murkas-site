@@ -1,0 +1,71 @@
+---
+// Один пост в ленте и на своей странице.
+import Icon from '../Icon.astro';
+import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
+import type { PublicPost } from '../../lib/posts';
+
+interface Props { post: PublicPost; lang: Lang; single?: boolean }
+const { post: p, lang, single = false } = Astro.props;
+const t = useTranslations(lang);
+const date = new Date(`${p.date.replace(' ', 'T')}Z`).toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-CA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Toronto' }).replace(/\s?г\.$/, '');
+const href = localizePath(`/posts/${p.id}`, lang);
+// ссылки и хэштеги в тексте делаем кликабельными; остальное экранируем
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const html = esc(p.text)
+  .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener nofollow">${u.replace(/^https?:\/\//, '').slice(0, 48)}</a>`)
+  .replace(/\n/g, '<br>');
+const icon = { telegram: 'telegram', tiktok: 'tiktok' } as const;
+const linkIcon = (k: string) => (k === 'telegram' ? 'telegram' : k === 'x' ? 'x' : k === 'tiktok' ? 'tiktok' : k === 'youtube' ? 'youtube' : 'link') as 'telegram';
+const cols = Math.min(p.media.length, 2);
+const views = lang === 'ru'
+  ? `${p.views} ${p.views % 10 === 1 && p.views % 100 !== 11 ? 'просмотр' : [2, 3, 4].includes(p.views % 10) && ![12, 13, 14].includes(p.views % 100) ? 'просмотра' : 'просмотров'}`
+  : `${p.views} ${p.views === 1 ? 'view' : 'views'}`;
+---
+
+<article class="card card--outlined post" id={`p-${p.id}`} data-post={p.id}>
+  <header class="post__head">
+    {p.source !== 'studio' && (
+      <span class="post__source md-label-medium">
+        <Icon name={icon[p.source]} size={16} />
+        {p.source === 'telegram' ? t('posts.fromTelegram') : t('posts.fromTiktok')}
+      </span>
+    )}
+    {p.pinned && !single && <span class="post__pin md-label-medium"><Icon name="push_pin" size={14} />{t('posts.pinned')}</span>}
+    <a class="post__date md-body-medium muted" href={href}>{date}</a>
+  </header>
+
+  {p.media.length > 0 && (
+    <div class:list={['post__media', `post__media--${cols}`, { 'is-sensitive': p.sensitive }]} data-sensitive={p.sensitive ? '' : undefined}>
+      {p.media.slice(0, single ? 20 : 4).map((m, i) =>
+        m.kind === 'video' ? (
+          <video src={`/media/${m.file}`} controls preload="metadata" playsinline class="post__img" />
+        ) : (
+          <img src={`/media/${m.file}?w=${cols > 1 ? 800 : 1600}`} alt="" loading={i ? 'lazy' : undefined} class="post__img" />
+        ),
+      )}
+      {!single && p.media.length > 4 && <a class="post__more md-title-medium" href={href}>+{p.media.length - 4}</a>}
+      {p.sensitive && (
+        <div class="post__veil">
+          <span class="md-title-medium">{t('posts.sensitive')}</span>
+          <span class="md-body-medium">{t('posts.sensitiveText')}</span>
+          <button type="button" class="md-btn md-btn--tonal" data-reveal>{t('posts.show')}</button>
+        </div>
+      )}
+    </div>
+  )}
+
+  {p.text && <div class="post__text md-body-large" lang={p.lang} set:html={html} />}
+  {p.auto && <p class="md-body-small muted post__auto"><Icon name="translate" size={14} />{p.lang === 'en' ? t('posts.auto') : t('posts.autoRu')}</p>}
+  {p.tags.length > 0 && <p class="post__tags md-body-medium">{p.tags.map((x) => `#${x}`).join(' ')}</p>}
+
+  <footer class="post__foot">
+    {p.links.length > 0 && (
+      <span class="post__links md-label-large">
+        <span class="muted">{t('posts.also')}</span>
+        {p.links.map((l) => <a class="chip chip--square" href={l.url} target="_blank" rel="noopener"><Icon name={linkIcon(l.platform)} size={16} />{l.name.replace('-канал', '')}</a>)}
+        {p.sourceUrl && <a class="chip chip--square" href={p.sourceUrl} target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />{p.source === 'tiktok' ? 'TikTok' : 'Telegram'}</a>}
+      </span>
+    )}
+    <span class="post__views md-label-medium muted"><Icon name="visibility" size={16} />{views}</span>
+  </footer>
+</article>

@@ -1,0 +1,135 @@
+---
+// Метрики: посещаемость (Cloudflare Web Analytics), просмотры постов, переходы по ссылкам, загрузки.
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import BarChart from '../../components/admin/BarChart.astro';
+import Icon from '../../components/Icon.astro';
+import { oneOf } from '../../lib/admin/kit';
+import { PERIODS, buckets, ownSeries, firstDay, tops, cfConfigured, cfAnalytics, cfSeries, type Period, type Series } from '../../lib/admin/metrics';
+
+export const prerender = false;
+
+const p = (oneOf(Astro.url.searchParams.get('p'), PERIODS.map((x) => x.key)) ?? '30d') as Period;
+const off = p === 'all' ? 0 : Math.max(0, Math.min(52, Number(Astro.url.searchParams.get('off') ?? 0) || 0));
+const first = await firstDay();
+const b = buckets(p, off, first);
+const from = b[0].from;
+const to = b[b.length - 1].to;
+const own = await ownSeries(b);
+const top = await tops(from, to);
+
+let cf: Awaited<ReturnType<typeof cfAnalytics>> | null = null;
+let cfError: string | null = null;
+if (cfConfigured()) {
+  try {
+    cf = await cfAnalytics(from, to);
+  } catch (err) {
+    cfError = err instanceof Error ? err.message : String(err);
+  }
+}
+const series: Series[] = [...(cf ? cfSeries(b, cf.days) : []), ...own];
+const pick = Astro.url.searchParams.get('s');
+const main = series.find((s) => s.key === pick) ?? series[0];
+const qs = (o: Record<string, string | number>) => `?${new URLSearchParams({ p, off: String(off), s: main.key, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) })}`;
+const delta = (s: Series) => {
+  if (s.prev == null || p === 'all') return null;
+  if (!s.prev) return s.total ? '+∞' : null;
+  const d = Math.round(((s.total - s.prev) / s.prev) * 100);
+  return `${d > 0 ? '+' : ''}${d}%`;
+};
+const fmtRange = `${b[0].label} - ${b[b.length - 1].label}`;
+const COUNTRY: Record<string, string> = { CA: 'Канада', US: 'США', RU: 'Россия', FR: 'Франция', DE: 'Германия', GB: 'Великобритания', UA: 'Украина', KZ: 'Казахстан' };
+---
+
+<AdminLayout title="Метрики" active="metrics" subtitle={`${PERIODS.find((x) => x.key === p)!.label}: ${fmtRange}`}>
+  <div class="adm-head__actions" style="margin:0;justify-content:space-between;width:100%">
+    <nav class="adm-tabs">{PERIODS.map((x) => <a class:list={['adm-tab', { 'is-active': x.key === p }]} href={`?p=${x.key}&s=${main.key}`}>{x.label}</a>)}</nav>
+    {
+      p !== 'all' && (
+        <div class="adm-actions">
+          <a class="md-btn md-btn--outlined md-btn--sm" href={qs({ off: off + 1 })}><Icon name="chevron_left" size={18} />Раньше</a>
+          <a class="md-btn md-btn--outlined md-btn--sm" href={qs({ off: Math.max(0, off - 1) })} style={off ? '' : 'pointer-events:none;opacity:.4'}>Позже<Icon name="chevron_right" size={18} /></a>
+        </div>
+      )
+    }
+  </div>
+
+  <section class="adm-grid">
+    {
+      series.map((s) => (
+        <a class:list={['adm-card adm-stat', { 'mt-on': s.key === main.key }]} href={qs({ s: s.key })}>
+          <span class="md-label-large adm-muted">{s.label}</span>
+          <span class="adm-stat__value">{s.total}</span>
+          <BarChart buckets={b} values={s.values} height={32} compact />
+          <span class="md-body-small adm-muted">{delta(s) ? `${delta(s)} к прошлому периоду` : p === 'all' ? 'по месяцам' : 'за период'}</span>
+        </a>
+      ))
+    }
+  </section>
+
+  <section class="adm-card">
+    <div class="adm-card__head">
+      <h2 class="md-title-medium">{main.label}</h2>
+      <span class="md-body-small adm-muted">{p === 'all' ? 'по месяцам' : 'по дням'} · наведи на столбик</span>
+    </div>
+    <BarChart buckets={b} values={main.values} />
+  </section>
+
+  {
+    !cfConfigured() ? (
+      <section class="adm-card">
+        <h2 class="md-title-medium">Посещаемость сайта</h2>
+        <p class="md-body-medium adm-muted">
+          Визиты, страницы, страны и источники берутся из Cloudflare Web Analytics. Чтобы они появились здесь, нужны секреты CF_API_TOKEN, CF_ACCOUNT_ID и CF_SITE_TAG.
+        </p>
+      </section>
+    ) : cfError ? (
+      <section class="adm-card"><h2 class="md-title-medium">Посещаемость сайта</h2><p class="md-body-medium" style="color:var(--md-error)">Cloudflare: {cfError}</p></section>
+    ) : null
+  }
+
+  <section class="adm-cols">
+    {cf && (
+      <div class="adm-card">
+        <h2 class="md-title-medium">Страницы</h2>
+        <div class="adm-list">{cf.paths.map((x) => <div class="adm-row"><span class="adm-row__main md-body-medium">{x.k}</span><span class="adm-pill">{x.n}</span></div>)}</div>
+      </div>
+    )}
+    {cf && (
+      <div class="adm-card">
+        <h2 class="md-title-medium">Откуда приходят на сайт</h2>
+        <div class="adm-list">{cf.refs.map((x) => <div class="adm-row"><span class="adm-row__main md-body-medium">{x.k}</span><span class="adm-pill">{x.n}</span></div>)}</div>
+        <h2 class="md-title-medium">Страны</h2>
+        <div class="adm-list">{cf.countries.map((x) => <div class="adm-row"><span class="adm-row__main md-body-medium">{x.k}</span><span class="adm-pill">{x.n}</span></div>)}</div>
+      </div>
+    )}
+    <div class="adm-card">
+      <div class="adm-card__head"><h2 class="md-title-medium">Посты</h2><a class="md-btn md-btn--text md-btn--sm" href="/admin/posts">Все</a></div>
+      <div class="adm-list">
+        {top.posts.map((x) => <a class="adm-row" href={`/admin/posts/${x.id}`} style="text-decoration:none"><span class="adm-row__main md-body-medium">{x.text.replace(/\s+/g, ' ').slice(0, 70) || x.id}</span><span class="adm-pill">{x.n}</span></a>)}
+        {!top.posts.length && <div class="adm-empty md-body-medium">Просмотров за период нет</div>}
+      </div>
+    </div>
+    <div class="adm-card">
+      <div class="adm-card__head"><h2 class="md-title-medium">Ссылки</h2><a class="md-btn md-btn--text md-btn--sm" href="/admin/links">Все</a></div>
+      <div class="adm-list">
+        {top.links.map((x) => <div class="adm-row"><span class="adm-row__main md-body-medium">go/{x.id}{x.title ? ` · ${x.title}` : ''}</span><span class="adm-pill">{x.n}</span></div>)}
+        {!top.links.length && <div class="adm-empty md-body-medium">Переходов за период нет</div>}
+      </div>
+      {top.countries.length > 0 && (
+        <>
+          <h2 class="md-title-medium">Страны (ссылки)</h2>
+          <div class="adm-list">{top.countries.map((x) => <div class="adm-row"><span class="adm-row__main md-body-medium">{x.k ? COUNTRY[x.k] ?? x.k : 'неизвестно'}</span><span class="adm-pill">{x.n}</span></div>)}</div>
+        </>
+      )}
+      {top.refs.length > 0 && (
+        <>
+          <h2 class="md-title-medium">Откуда (ссылки)</h2>
+          <div class="adm-list">{top.refs.map((x) => <div class="adm-row"><span class="adm-row__main md-body-medium">{x.k ?? 'напрямую, QR'}</span><span class="adm-pill">{x.n}</span></div>)}</div>
+        </>
+      )}
+    </div>
+  </section>
+  <style is:global>
+    .mt-on { border-color: var(--md-primary) !important; box-shadow: inset 0 0 0 1px var(--md-primary); }
+  </style>
+</AdminLayout>

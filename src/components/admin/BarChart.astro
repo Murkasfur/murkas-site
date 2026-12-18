@@ -1,0 +1,46 @@
+---
+// Столбики по корзинам (дни или месяцы). Листается вбок, если не влезает; подсказка при наведении.
+import type { Bucket } from '../../lib/admin/metrics';
+
+interface Props { buckets: Bucket[]; values: number[]; height?: number; compact?: boolean }
+const { buckets, values, height = 180, compact = false } = Astro.props;
+const max = Math.max(1, ...values);
+const bw = compact ? 6 : buckets.length > 40 ? 14 : 22;
+const gap = compact ? 2 : 6;
+const w = buckets.length * (bw + gap);
+const every = Math.ceil(buckets.length / (compact ? 99 : 12));
+const nice = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+---
+
+<div class:list={['bc', { 'bc--compact': compact }]}>
+  <svg viewBox={`0 0 ${w} ${height + (compact ? 0 : 22)}`} width={compact ? '100%' : w} height={height + (compact ? 0 : 22)} preserveAspectRatio={compact ? 'none' : undefined} role="img">
+    {[0.25, 0.5, 0.75, 1].map((k) => !compact && <line x1="0" x2={w} y1={height - height * k} y2={height - height * k} class="bc__grid" />)}
+    {
+      buckets.map((b, i) => {
+        const h = values[i] ? Math.max(3, (values[i] / max) * (height - 16)) : 0;
+        return (
+          <g>
+            <title>{b.label}: {values[i]}</title>
+            <rect x={i * (bw + gap)} y={0} width={bw + gap} height={height} class="bc__hit" />
+            <rect x={i * (bw + gap) + gap / 2} y={height - (h || 1)} width={bw} height={h || 1} rx={compact ? 1 : 4} class:list={['bc__bar', { 'is-zero': !values[i] }]} />
+            {!compact && values[i] > 0 && buckets.length <= 40 && <text x={i * (bw + gap) + gap / 2 + bw / 2} y={height - h - 4} class="bc__val">{nice(values[i])}</text>}
+            {!compact && i % every === 0 && <text x={i * (bw + gap) + gap / 2} y={height + 16} class="bc__lbl">{b.label}</text>}
+          </g>
+        );
+      })
+    }
+  </svg>
+</div>
+
+<style>
+  .bc { overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
+  .bc svg { display: block; }
+  .bc--compact { overflow: hidden; }
+  .bc__grid { stroke: var(--md-outline-variant); stroke-dasharray: 2 4; }
+  .bc__hit { fill: transparent; }
+  .bc__bar { fill: var(--md-primary); }
+  .bc__bar.is-zero { fill: var(--md-outline-variant); }
+  g:hover .bc__bar { fill: var(--md-tertiary); }
+  .bc__val { font: 500 10px var(--font-plain); fill: var(--md-on-surface-variant); text-anchor: middle; }
+  .bc__lbl { font: 400 11px var(--font-plain); fill: var(--md-on-surface-variant); }
+</style>

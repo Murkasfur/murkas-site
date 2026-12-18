@@ -58,7 +58,7 @@ export function takeFlash(Astro: AstroGlobal): Flash | null {
  * Обработчик POST для страницы: (action, form) -> редирект.
  * Ошибки ловятся и показываются сообщением, а не белым экраном.
  */
-export async function handlePost(Astro: AstroGlobal, actions: Record<string, (f: FormData) => Promise<Response | Flash | string>>) {
+export async function handlePost(Astro: AstroGlobal, actions: Record<string, (f: FormData, arg: string) => Promise<Response | Flash | string>>) {
   if (Astro.request.method !== 'POST') return null;
   let f: FormData;
   try {
@@ -67,11 +67,12 @@ export async function handlePost(Astro: AstroGlobal, actions: Record<string, (f:
     return fail(Astro, 'Не получилось прочитать форму');
   }
   // скрытое поле _action - действие формы по умолчанию; кнопка с name="_action" стоит в форме позже и перекрывает его
-  const a = String(f.getAll('_action').pop() ?? '');
+  // «send:telegram» = действие send с аргументом telegram
+  const [a, arg = ''] = String(f.getAll('_action').pop() ?? '').split(':');
   const fn = actions[a];
   if (!fn) return fail(Astro, `Неизвестное действие: ${a || 'пусто'}`);
   try {
-    const r = await fn(f);
+    const r = await fn(f, arg);
     return r instanceof Response ? r : done(Astro, r);
   } catch (err) {
     console.error('admin action failed', a, err);

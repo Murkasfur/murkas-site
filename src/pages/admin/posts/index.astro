@@ -1,0 +1,133 @@
+---
+// Посты: список с поиском и фильтрами, новый пост, настройки Студии.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../components/admin/AdminLayout.astro';
+import Icon from '../../../components/Icon.astro';
+import { handlePost, done, str, oneOf, fmtDateTime } from '../../../lib/admin/kit';
+import { createPost, loadConfig, saveConfig, secrets, type PostRow } from '../../../lib/admin/studio';
+import { PLATFORMS, type Lang } from '../../../lib/posts-core';
+import { mediaUrl } from '../../../lib/media';
+
+export const prerender = false;
+
+const res = await handlePost(Astro, {
+  async create() {
+    const id = await createPost(await loadConfig());
+    return done(Astro, 'Черновик создан', `/admin/posts/${id}`);
+  },
+  async config(f) {
+    const c = await loadConfig();
+    c.tgChannel = (str(f, 'tgChannel', 80) ?? '').replace(/^https:\/\/t\.me\//, '@');
+    if (c.tgChannel && !/^(@[A-Za-z0-9_]{4,}|-100\d{5,})$/.test(c.tgChannel)) return { ok: false, text: 'Канал: @имя или -100… (id)' };
+    c.bskyHandle = (str(f, 'bskyHandle', 120) ?? '').replace(/^@/, '');
+    c.model = str(f, 'model', 60) ?? 'deepseek-flash';
+    c.glossary = str(f, 'glossary', 4000) ?? '';
+    for (const pl of PLATFORMS) c.defaults[pl.key] = { on: f.get(`d_on_${pl.key}`) === '1', lang: (f.get(`d_lang_${pl.key}`) === 'en' ? 'en' : 'ru') as Lang };
+    await saveConfig(c);
+    return 'Настройки Студии сохранены';
+  },
+});
+if (res) return res;
+
+const tab = oneOf(Astro.url.searchParams.get('tab'), ['all', 'draft', 'published', 'hidden'] as const) ?? 'all';
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const where: string[] = [];
+const args: unknown[] = [];
+if (tab !== 'all') { where.push('p.status = ?'); args.push(tab); }
+if (q) { where.push('(p.text_ru LIKE ? OR p.text_en LIKE ? OR p.tags LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+const { results: posts } = await env.DB.prepare(
+  `SELECT p.*, (SELECT r2_key FROM post_media m WHERE m.post_id = p.id ORDER BY position LIMIT 1) AS cover,
+          (SELECT kind FROM post_media m WHERE m.post_id = p.id ORDER BY position LIMIT 1) AS cover_kind,
+          (SELECT count(*) FROM post_media m WHERE m.post_id = p.id) AS n_media
+   FROM posts p ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+   ORDER BY coalesce(p.published_at, p.updated_at) DESC LIMIT 200`,
+).bind(...args).all<PostRow & { cover: string | null; cover_kind: string | null; n_media: number }>();
+const { results: tg } = await env.DB.prepare(`SELECT post_id, platform, status, enabled FROM post_targets`).all<{ post_id: string; platform: string; status: string; enabled: number }>();
+const targetsOf = (id: string) => tg.filter((t) => t.post_id === id && t.enabled);
+const { results: cnt } = await env.DB.prepare(`SELECT status, count(*) AS n FROM posts GROUP BY status`).all<{ status: string; n: number }>();
+const n = (s: string) => cnt.find((x) => x.status === s)?.n ?? 0;
+const total = cnt.reduce((a, x) => a + x.n, 0);
+const cfg = await loadConfig();
+const sec = secrets();
+const STATUS: Record<string, [string, string]> = { draft: ['Черновик', ''], published: ['На сайте', 'is-good'], hidden: ['Скрыт', 'is-warn'] };
+const preview = (p: PostRow) => ((p.lang === 'ru' ? p.text_ru : p.text_en) ?? p.text_ru ?? p.text_en ?? '').replace(/\s+/g, ' ').slice(0, 140) || 'Без текста';
+const qs = (t: string) => `?tab=${t}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+---
+
+<AdminLayout title="Посты" active="posts" subtitle="Пишешь один раз: сайт, Telegram и Bluesky сами, остальное - карточками копирования">
+  <form slot="actions" method="post"><button class="md-btn md-btn--filled" name="_action" value="create"><Icon name="add" size={18} />Новый пост</button></form>
+
+  <div class="adm-head__actions" style="margin:0;justify-content:space-between;width:100%">
+    <nav class="adm-tabs">
+      <a class:list={['adm-tab', { 'is-active': tab === 'all' }]} href={qs('all')}>Все · {total}</a>
+      <a class:list={['adm-tab', { 'is-active': tab === 'draft' }]} href={qs('draft')}>Черновики · {n('draft')}</a>
+      <a class:list={['adm-tab', { 'is-active': tab === 'published' }]} href={qs('published')}>На сайте · {n('published')}</a>
+      <a class:list={['adm-tab', { 'is-active': tab === 'hidden' }]} href={qs('hidden')}>Скрытые · {n('hidden')}</a>
+    </nav>
+    <form class="adm-form--inline" method="get">
+      <input type="hidden" name="tab" value={tab} />
+      <input class="adm-input" type="search" name="q" value={q} placeholder="Поиск по тексту и тегам" style="min-width:260px" />
+    </form>
+  </div>
+
+  <section class="adm-card">
+    <div class="adm-list">
+      {
+        posts.map((p) => (
+          <a class="adm-row" href={`/admin/posts/${p.id}`} style="text-decoration:none">
+            {p.cover && p.cover_kind === 'image' ? (
+              <img class="adm-thumb" src={mediaUrl(p.cover, 400)} alt="" loading="lazy" />
+            ) : (
+              <span class="adm-thumb" style="display:grid;place-items:center"><Icon name={p.cover ? 'movie' : 'article'} /></span>
+            )}
+            <div class="adm-row__main">
+              <span class="md-body-large">{preview(p)}</span>
+              <span class="md-body-small adm-muted">
+                {fmtDateTime(p.published_at ?? p.updated_at)}{p.n_media ? ` · медиа: ${p.n_media}` : ''}{p.tags ? ` · #${p.tags.split(', ').slice(0, 3).join(' #')}` : ''}{p.status === 'published' ? ` · ${p.views} просм.` : ''}
+              </span>
+            </div>
+            <div class="adm-row__side">
+              {p.sensitive ? <span class="adm-pill is-warn">18+</span> : null}
+              {p.pinned ? <span class="adm-pill"><Icon name="push_pin" size={12} /></span> : null}
+              {targetsOf(p.id).map((t) => (
+                <span class:list={['adm-pill', t.status === 'done' ? 'is-good' : t.status === 'error' ? 'is-bad' : '']} title={t.platform}>
+                  {PLATFORMS.find((x) => x.key === t.platform)?.name.split(/[- ]/)[0]}
+                </span>
+              ))}
+              <span class:list={['adm-pill', STATUS[p.status][1]]}>{STATUS[p.status][0]}</span>
+            </div>
+          </a>
+        ))
+      }
+      {!posts.length && <div class="adm-empty md-body-medium">{q ? 'Ничего не нашлось' : 'Постов пока нет. Нажми «Новый пост»'}</div>}
+    </div>
+  </section>
+
+  <details class="adm-card adm-more" open={!cfg.tgChannel && !cfg.bskyHandle}>
+    <summary>Настройки Студии</summary>
+    <form method="post" class="adm-form">
+      <input type="hidden" name="_action" value="config" />
+      <div class="adm-fields">
+        <label class="adm-field"><span>Telegram-канал</span><input class="adm-input" name="tgChannel" value={cfg.tgChannel} placeholder="@murkas_channel" /><small>{sec.tg ? 'Токен бота есть. Бот должен быть админом канала' : 'Нет секрета TG_BOT_TOKEN'}</small></label>
+        <label class="adm-field"><span>Аккаунт Bluesky</span><input class="adm-input" name="bskyHandle" value={cfg.bskyHandle} placeholder="murkas.bsky.social" /><small>{sec.bsky ? 'Пароль приложения есть' : 'Нет секрета BSKY_APP_PASSWORD'}</small></label>
+        <label class="adm-field"><span>Модель DeepSeek</span><input class="adm-input" name="model" value={cfg.model} /><small>{sec.deepseek ? 'Ключ есть' : 'Нет секрета DEEPSEEK_API_KEY'}</small></label>
+      </div>
+      <label class="adm-field"><span>Глоссарий для перевода</span><textarea name="glossary" rows="5">{cfg.glossary}</textarea><small>Правило на строку: как переводить имена, ники и фурри-слова</small></label>
+      <div class="adm-field">
+        <span>У нового поста включены</span>
+        <div class="adm-list">
+          {PLATFORMS.map((pl) => (
+            <div class="adm-row">
+              <label class="adm-check" style="flex:1"><input type="checkbox" name={`d_on_${pl.key}`} value="1" checked={!!cfg.defaults[pl.key]?.on} />{pl.name} <span class="adm-muted md-body-small">· {pl.mode === 'auto' ? 'сам' : 'копированием'}</span></label>
+              <select name={`d_lang_${pl.key}`} style="width:auto;min-height:36px">
+                <option value="ru" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'ru'}>RU</option>
+                <option value="en" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'en'}>EN</option>
+              </select>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div class="adm-actions"><button class="md-btn md-btn--tonal">Сохранить настройки</button></div>
+    </form>
+  </details>
+</AdminLayout>
