@@ -3,9 +3,9 @@
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import Icon from '../../../components/Icon.astro';
-import { handlePost, done, str, oneOf, fmtDateTime } from '../../../lib/admin/kit';
-import { createPost, loadConfig, saveConfig, secrets, type PostRow } from '../../../lib/admin/studio';
-import { PLATFORMS, type Lang } from '../../../lib/posts-core';
+import { handlePost, done, oneOf, fmtDateTime } from '../../../lib/admin/kit';
+import { createPost, loadConfig, type PostRow } from '../../../lib/admin/studio';
+import { PLATFORMS } from '../../../lib/posts-core';
 import { mediaUrl } from '../../../lib/media';
 
 export const prerender = false;
@@ -14,17 +14,6 @@ const res = await handlePost(Astro, {
   async create() {
     const id = await createPost(await loadConfig());
     return done(Astro, 'Черновик создан', `/admin/posts/${id}`);
-  },
-  async config(f) {
-    const c = await loadConfig();
-    c.tgChannel = (str(f, 'tgChannel', 80) ?? '').replace(/^https:\/\/t\.me\//, '@');
-    if (c.tgChannel && !/^(@[A-Za-z0-9_]{4,}|-100\d{5,})$/.test(c.tgChannel)) return { ok: false, text: 'Канал: @имя или -100… (id)' };
-    c.bskyHandle = (str(f, 'bskyHandle', 120) ?? '').replace(/^@/, '');
-    c.model = str(f, 'model', 60) ?? 'deepseek-flash';
-    c.glossary = str(f, 'glossary', 4000) ?? '';
-    for (const pl of PLATFORMS) c.defaults[pl.key] = { on: f.get(`d_on_${pl.key}`) === '1', lang: (f.get(`d_lang_${pl.key}`) === 'en' ? 'en' : 'ru') as Lang };
-    await saveConfig(c);
-    return 'Настройки Студии сохранены';
   },
 });
 if (res) return res;
@@ -47,8 +36,6 @@ const targetsOf = (id: string) => tg.filter((t) => t.post_id === id && t.enabled
 const { results: cnt } = await env.DB.prepare(`SELECT status, count(*) AS n FROM posts GROUP BY status`).all<{ status: string; n: number }>();
 const n = (s: string) => cnt.find((x) => x.status === s)?.n ?? 0;
 const total = cnt.reduce((a, x) => a + x.n, 0);
-const cfg = await loadConfig();
-const sec = secrets();
 const STATUS: Record<string, [string, string]> = { draft: ['Черновик', ''], published: ['На сайте', 'is-good'], hidden: ['Скрыт', 'is-warn'] };
 const preview = (p: PostRow) => ((p.lang === 'ru' ? p.text_ru : p.text_en) ?? p.text_ru ?? p.text_en ?? '').replace(/\s+/g, ' ').slice(0, 140) || 'Без текста';
 const qs = (t: string) => `?tab=${t}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
@@ -103,31 +90,5 @@ const qs = (t: string) => `?tab=${t}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
     </div>
   </section>
 
-  <details class="adm-card adm-more" open={!cfg.tgChannel && !cfg.bskyHandle}>
-    <summary>Настройки Студии</summary>
-    <form method="post" class="adm-form">
-      <input type="hidden" name="_action" value="config" />
-      <div class="adm-fields">
-        <label class="adm-field"><span>Telegram-канал</span><input class="adm-input" name="tgChannel" value={cfg.tgChannel} placeholder="@murkas_channel" /><small>{sec.tg ? 'Токен бота есть. Бот должен быть админом канала' : 'Нет секрета TG_BOT_TOKEN'}</small></label>
-        <label class="adm-field"><span>Аккаунт Bluesky</span><input class="adm-input" name="bskyHandle" value={cfg.bskyHandle} placeholder="murkas.bsky.social" /><small>{sec.bsky ? 'Пароль приложения есть' : 'Нет секрета BSKY_APP_PASSWORD'}</small></label>
-        <label class="adm-field"><span>Модель DeepSeek</span><input class="adm-input" name="model" value={cfg.model} /><small>{sec.deepseek ? 'Ключ есть' : 'Нет секрета DEEPSEEK_API_KEY'}</small></label>
-      </div>
-      <label class="adm-field"><span>Глоссарий для перевода</span><textarea name="glossary" rows="5">{cfg.glossary}</textarea><small>Правило на строку: как переводить имена, ники и фурри-слова</small></label>
-      <div class="adm-field">
-        <span>У нового поста включены</span>
-        <div class="adm-list">
-          {PLATFORMS.map((pl) => (
-            <div class="adm-row">
-              <label class="adm-check" style="flex:1"><input type="checkbox" name={`d_on_${pl.key}`} value="1" checked={!!cfg.defaults[pl.key]?.on} />{pl.name} <span class="adm-muted md-body-small">· {pl.mode === 'auto' ? 'сам' : 'копированием'}</span></label>
-              <select name={`d_lang_${pl.key}`} style="width:auto;min-height:36px">
-                <option value="ru" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'ru'}>RU</option>
-                <option value="en" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'en'}>EN</option>
-              </select>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div class="adm-actions"><button class="md-btn md-btn--tonal">Сохранить настройки</button></div>
-    </form>
-  </details>
+  <p class="md-body-small adm-muted">Канал, Bluesky, пресеты, ИИ и платформы нового поста: <a href="/admin/settings">Настройки</a></p>
 </AdminLayout>

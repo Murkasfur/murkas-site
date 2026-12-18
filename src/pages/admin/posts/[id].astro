@@ -6,7 +6,7 @@ import Icon from '../../../components/Icon.astro';
 import { handlePost, done, str, fmtDateTime, size } from '../../../lib/admin/kit';
 import {
   getPost, savePost, saveTargets, deletePost, addMedia, removeMedia, moveMedia, translate, shorten, suggestTags,
-  publish, sendTo, updateTelegram, markManual, setOwnText, loadConfig, canAuto, secrets, type Full,
+  publish, sendTo, updateTelegram, markManual, setOwnText, loadConfig, canAuto, secrets, sensitiveOff, type Full,
 } from '../../../lib/admin/studio';
 import { PLATFORMS, platform, textFor, lengthFor, parseTags, type Lang, type PlatformKey } from '../../../lib/posts-core';
 import { env } from 'cloudflare:workers';
@@ -17,6 +17,7 @@ const id = Astro.params.id ?? '';
 let full = await getPost(id);
 if (!full) return new Response('Not found', { status: 404 });
 
+const cfg = await loadConfig();
 const NAMES = Object.fromEntries(PLATFORMS.map((p) => [p.key, p.name])) as Record<PlatformKey, string>;
 const pk = (s: string) => (platform(s)?.key ?? null) as PlatformKey | null;
 
@@ -34,6 +35,8 @@ async function saveAll(f: FormData): Promise<Full> {
     translation: tr === 'off' ? 'off' : tr === 'checked' ? 'checked' : 'auto',
   });
   await saveTargets(id, f);
+  // 18+ только что включили: Instagram, TikTok и Shorts выключаются (настройка)
+  if (f.get('sensitive') === '1' && !full!.post.sensitive && cfg.sensitiveOff) await sensitiveOff(id);
   for (const pl of PLATFORMS) if (f.has(`own_${pl.key}`)) await setOwnText(id, pl.key, str(f, `own_${pl.key}`, 20000));
   full = (await getPost(id))!;
   return full;
@@ -256,6 +259,12 @@ const postJson = JSON.stringify({ lang: post.lang, text_ru: post.text_ru, text_e
     <div class="adm-form">
       <section class="adm-card">
         <div class="adm-card__head"><h2 class="md-title-medium">Куда</h2><span class="md-body-small adm-muted">Сайт - всегда</span></div>
+        {cfg.presets.length > 0 && (
+          <div class="adm-actions">
+            <span class="md-label-large adm-muted">Пресет</span>
+            {cfg.presets.map((pr) => <button type="button" class="adm-tab st-preset" style="background:none;cursor:pointer;height:32px" data-preset={pr.platforms.join(',')}>{pr.name}</button>)}
+          </div>
+        )}
         <div class="adm-list">
           {
             PLATFORMS.map((pl) => {
@@ -401,6 +410,15 @@ const postJson = JSON.stringify({ lang: post.lang, text_ru: post.text_ru, text_e
           setTimeout(() => (b.lastChild!.textContent = old), 1500);
         });
       });
+      // пресет: включить ровно эти платформы
+      form.querySelectorAll<HTMLElement>('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+        const on = new Set(b.dataset.preset!.split(','));
+        for (const pl of PLATFORMS) {
+          const box = form.querySelector<HTMLInputElement>(`[name="on_${pl.key}"]`);
+          if (box) box.checked = on.has(pl.key);
+        }
+        recount();
+      }));
       // смена языка оригинала: подписи полей меняются после сохранения
       form.querySelectorAll('[data-lang]').forEach((r) => r.addEventListener('change', () => form.requestSubmit()));
     }

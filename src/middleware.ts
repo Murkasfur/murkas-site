@@ -9,7 +9,7 @@ import { verifyAccess } from './lib/admin/access';
 const PF_HOST = /^portfolio\./;
 // Эти адреса общие для всех доменов - их не переписываем
 // (в том числе файлы подтверждения Яндекс Вебмастера и Google)
-const SHARED = /^\/(api|media|audio|go|_astro|_image|portfolio|ru\/portfolio)(\/|$)|^\/(favicon[.-]|apple-touch-icon)|^\/img\/|^\/(sitemap\.xml|robots\.txt)$|^\/(yandex_|google)[\w-]+\.html$/;
+const SHARED = /^\/(api|media|audio|go|files|_astro|_image|portfolio|ru\/portfolio)(\/|$)|^\/(favicon[.-]|apple-touch-icon)|^\/img\/|^\/(sitemap\.xml|robots\.txt)$|^\/(yandex_|google)[\w-]+\.html$/;
 
 const ADMIN = /^\/(admin|api\/admin)(\/|$)/;
 const notFound = () => new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
@@ -41,7 +41,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     return res;
   }
 
-  const isApi = path.startsWith('/api/') || path.startsWith('/media/') || path.startsWith('/audio/') || path.startsWith('/go/');
+  const isApi = path.startsWith('/api/') || path.startsWith('/media/') || path.startsWith('/audio/') || path.startsWith('/go/') || path.startsWith('/files/');
   const onPf = PF_HOST.test(ctx.url.hostname);
   ctx.locals.pfBase = onPf ? '' : '/portfolio';
   if (!isApi) ctx.locals.settings = await getSettings();

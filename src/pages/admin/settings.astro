@@ -1,0 +1,239 @@
+---
+// Настройки: подключения платформ, пресеты, ИИ, загрузки гостей, 18+, доступ.
+// Ключи живут в секретах воркера и здесь не показываются, только «есть / нет».
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, num, patchSettings, loadSettings } from '../../lib/admin/kit';
+import { loadConfig, saveConfig, secrets, getUsage, type StudioConfig } from '../../lib/admin/studio';
+import { PLATFORMS, type Lang, type PlatformKey } from '../../lib/posts-core';
+import { LIMITS } from '../../lib/media-core';
+import { cfConfigured } from '../../lib/admin/metrics';
+import { accessConfigured } from '../../lib/admin/access';
+import { env } from 'cloudflare:workers';
+
+export const prerender = false;
+
+const vars = env as unknown as Record<string, string | undefined>;
+async function patch(fn: (c: StudioConfig) => void) {
+  const c = await loadConfig();
+  fn(c);
+  await saveConfig(c);
+}
+const keys = PLATFORMS.map((p) => p.key);
+
+const res = await handlePost(Astro, {
+  async accounts(f) {
+    const tg = (str(f, 'tgChannel', 80) ?? '').replace(/^https:\/\/t\.me\//, '@');
+    if (tg && !/^(@[A-Za-z0-9_]{4,}|-100\d{5,})$/.test(tg)) return { ok: false, text: 'Канал: @имя или -100… (id)' };
+    await patch((c) => {
+      c.tgChannel = tg;
+      c.bskyHandle = (str(f, 'bskyHandle', 120) ?? '').replace(/^@/, '');
+    });
+    return 'Аккаунты сохранены';
+  },
+  async defaults(f) {
+    await patch((c) => {
+      for (const pl of PLATFORMS) c.defaults[pl.key] = { on: f.get(`d_on_${pl.key}`) === '1', lang: (f.get(`d_lang_${pl.key}`) === 'en' ? 'en' : 'ru') as Lang };
+    });
+    return 'Платформы нового поста сохранены';
+  },
+  async preset(f, arg) {
+    const name = str(f, `pname_${arg}`, 30);
+    const platforms = f.getAll(`pp_${arg}`).map(String).filter((k): k is PlatformKey => keys.includes(k as PlatformKey));
+    if (!name) return { ok: false, text: 'Назови пресет' };
+    await patch((c) => {
+      const i = Number(arg);
+      if (arg === 'new') c.presets.push({ name, platforms });
+      else if (c.presets[i]) c.presets[i] = { name, platforms };
+    });
+    return `Пресет «${name}» сохранён`;
+  },
+  async presetDel(_f, arg) {
+    await patch((c) => c.presets.splice(Number(arg), 1));
+    return 'Пресет удалён';
+  },
+  async ai(f) {
+    await patch((c) => {
+      c.model = str(f, 'model', 60) ?? 'deepseek-flash';
+      c.glossary = str(f, 'glossary', 4000) ?? '';
+      c.styleRules = f.get('styleRules') === '1';
+      c.tgStripTags = f.get('tgStripTags') === '1';
+    });
+    return 'Настройки ИИ сохранены';
+  },
+  async uploads(f) {
+    const n = num(f, 'limit');
+    if (n == null || n < 0 || n > 10000) return { ok: false, text: 'Число от 0 до 10000' };
+    await patchSettings((s) => (s.uploadLimit = n));
+    return n ? `Лимит: ${n} файлов в сутки с одного IP` : 'Загрузки с сайта выключены';
+  },
+  async sensitive(f) {
+    await patch((c) => {
+      c.ask18 = f.get('ask18') === '1';
+      c.sensitiveOff = f.get('sensitiveOff') === '1';
+      c.tgSpoiler = f.get('tgSpoiler') === '1';
+    });
+    return 'Сохранило';
+  },
+});
+if (res) return res;
+
+const cfg = await loadConfig();
+const sec = secrets();
+const usage = await getUsage();
+const s = await loadSettings();
+const MONTH = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'][Number(usage.month.slice(5)) - 1];
+const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)} млн` : n >= 1e3 ? `${Math.round(n / 1e3)} тыс.` : String(n));
+type Row = { key: string; name: string; note: string; state: [string, string]; icon: 'telegram' | 'x' | 'tiktok' | 'youtube' | 'link' | 'photo_camera' };
+const rows: Row[] = [
+  { key: 'telegram', name: 'Telegram-канал', icon: 'telegram',
+    note: cfg.tgChannel ? `Бот публикует в ${cfg.tgChannel}` : 'Не указан канал',
+    state: sec.tg && cfg.tgChannel ? ['Подключено', 'is-good'] : [sec.tg ? 'Нет канала' : 'Нет токена', 'is-bad'] },
+  { key: 'bluesky', name: 'Bluesky', icon: 'link',
+    note: cfg.bskyHandle ? `@${cfg.bskyHandle}, пароль приложения` : 'Не указан аккаунт',
+    state: sec.bsky && cfg.bskyHandle ? ['Подключено', 'is-good'] : [sec.bsky ? 'Нет аккаунта' : 'Нет пароля', 'is-bad'] },
+  { key: 'instagram', name: 'Instagram', icon: 'photo_camera', note: 'Для автовыкладки нужен профессиональный аккаунт и Instagram API. Пока карточками', state: ['Вручную', 'is-warn'] },
+  { key: 'x', name: 'X', icon: 'x', note: 'API платный, только карточки копирования', state: ['Вручную', 'is-warn'] },
+  { key: 'tiktok', name: 'TikTok', icon: 'tiktok', note: 'Без аудита Content Posting API постит только приватно', state: ['Вручную', 'is-warn'] },
+  { key: 'youtube', name: 'YouTube Shorts', icon: 'youtube', note: 'Без аудита видео загружаются приватными', state: ['Вручную', 'is-warn'] },
+];
+const allowed = (vars.ADMIN_EMAILS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+---
+
+<AdminLayout title="Настройки" active="settings" subtitle="Подключения, ИИ, пресеты и доступ. Ключи хранятся в секретах воркера и здесь не показываются">
+  <section class="adm-cols">
+    <div class="adm-form">
+      <div class="adm-card adm-form">
+        <h2 class="md-title-medium">Платформы</h2>
+        <div class="adm-list">
+          {rows.map((r) => (
+            <div class="adm-row">
+              <span class="adm-thumb" style="display:grid;place-items:center;width:40px;height:40px;border-radius:20px"><Icon name={r.icon} size={20} /></span>
+              <span class="adm-row__main"><span class="md-body-large">{r.name}</span><span class="md-body-small adm-muted">{r.note}</span></span>
+              <span class:list={['adm-pill', r.state[1]]}>{r.state[0]}</span>
+            </div>
+          ))}
+        </div>
+        <form method="post" class="adm-form">
+          <input type="hidden" name="_action" value="accounts" />
+          <div class="adm-fields">
+            <label class="adm-field"><span>Telegram-канал</span><input class="adm-input" name="tgChannel" value={cfg.tgChannel} placeholder="@murkas_channel" /><small>Бот должен быть админом канала с правом публиковать</small></label>
+            <label class="adm-field"><span>Аккаунт Bluesky</span><input class="adm-input" name="bskyHandle" value={cfg.bskyHandle} placeholder="murkas.bsky.social" /></label>
+          </div>
+          <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить аккаунты</button></div>
+        </form>
+        <small class="md-body-small adm-muted">Секреты ставятся командой <code>npx wrangler secret put ИМЯ</code>: TG_BOT_TOKEN, BSKY_APP_PASSWORD, DEEPSEEK_API_KEY</small>
+      </div>
+
+      <div class="adm-card adm-form">
+        <h2 class="md-title-medium">Пресеты платформ</h2>
+        <p class="md-body-small adm-muted">Кнопки в редакторе поста: включают ровно эти платформы</p>
+        <div class="adm-list">
+          {[...cfg.presets.map((p, i) => ({ ...p, i: String(i) })), { name: '', platforms: [] as PlatformKey[], i: 'new' }].map((p) => (
+            <form method="post" class="adm-form" style="padding:10px 0;border-top:1px solid var(--md-outline-variant)">
+              <div class="adm-form--inline">
+                <label class="adm-field" style="flex:1"><span>{p.i === 'new' ? 'Новый пресет' : 'Название'}</span><input class="adm-input" name={`pname_${p.i}`} value={p.name} maxlength="30" placeholder="Например: Только RU" /></label>
+                <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`preset:${p.i}`}>{p.i === 'new' ? 'Добавить' : 'Сохранить'}</button>
+                {p.i !== 'new' && <button class="adm-iconbtn is-danger" name="_action" value={`presetDel:${p.i}`} title="Удалить"><Icon name="delete" size={18} /></button>}
+              </div>
+              <div class="adm-actions">
+                {PLATFORMS.map((pl) => <label class="adm-check"><input type="checkbox" name={`pp_${p.i}`} value={pl.key} checked={p.platforms.includes(pl.key)} />{pl.name.replace('-канал', '')}</label>)}
+              </div>
+            </form>
+          ))}
+        </div>
+        <form method="post" class="adm-form">
+          <input type="hidden" name="_action" value="defaults" />
+          <span class="md-title-small">У нового поста включены</span>
+          <div class="adm-list">
+            {PLATFORMS.map((pl) => (
+              <div class="adm-row">
+                <label class="adm-check" style="flex:1"><input type="checkbox" name={`d_on_${pl.key}`} value="1" checked={!!cfg.defaults[pl.key]?.on} />{pl.name}</label>
+                <select name={`d_lang_${pl.key}`} style="width:auto;min-height:36px">
+                  <option value="ru" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'ru'}>RU</option>
+                  <option value="en" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'en'}>EN</option>
+                </select>
+              </div>
+            ))}
+          </div>
+          <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
+        </form>
+      </div>
+
+      <div class="adm-card adm-form">
+        <h2 class="md-title-medium">Доступ к админке</h2>
+        <p class="md-body-medium adm-muted">Вход через Cloudflare Access по коду на почту. Ссылок на /admin на сайте нет, чужим отвечает 404.</p>
+        <div class="adm-list">
+          <div class="adm-row"><span class="adm-row__main"><span class="md-body-large">Сейчас вошёл</span><span class="md-body-small adm-muted">{Astro.locals.admin?.email}</span></span></div>
+          <div class="adm-row">
+            <span class="adm-row__main"><span class="md-body-large">Проверка подписи Access</span><span class="md-body-small adm-muted">CF_ACCESS_TEAM_DOMAIN и CF_ACCESS_AUD</span></span>
+            <span class:list={['adm-pill', accessConfigured() ? 'is-good' : 'is-bad']}>{accessConfigured() ? 'Включена' : 'Нет секретов'}</span>
+          </div>
+          <div class="adm-row">
+            <span class="adm-row__main"><span class="md-body-large">Кому можно</span><span class="md-body-small adm-muted">Почты меняются в Cloudflare: Zero Trust → Access controls → Policies → «Только я»{allowed.length ? `. Плюс ADMIN_EMAILS: ${allowed.join(', ')}` : ''}</span></span>
+            <a class="md-btn md-btn--text md-btn--sm" href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare<Icon name="open_in_new" size={16} /></a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="adm-form">
+      <form method="post" class="adm-card adm-form">
+        <input type="hidden" name="_action" value="ai" />
+        <div class="adm-card__head">
+          <h2 class="md-title-medium"><Icon name="auto_awesome" size={20} /> ИИ: перевод и теги</h2>
+          <span class:list={['adm-pill', sec.deepseek ? 'is-good' : 'is-bad']}>{sec.deepseek ? 'DeepSeek подключён' : 'Нет ключа'}</span>
+        </div>
+        <div class="adm-fields">
+          <label class="adm-field"><span>Модель</span><input class="adm-input" name="model" value={cfg.model} /><small>deepseek-flash - дешёвая и быстрая</small></label>
+          <div class="adm-field"><span>Потрачено в {MONTH}</span><span class="md-body-large">{usage.calls} запросов</span><small>{fmt(usage.input)} токенов на вход, {fmt(usage.output)} на выход</small></div>
+        </div>
+        <label class="adm-field"><span>Глоссарий: как переводить и что не переводить</span><textarea name="glossary" rows="6">{cfg.glossary}</textarea><small>Правило на строку: «Муркас = Murkas», «Arbyss не переводить»</small></label>
+        <label class="adm-switch adm-row" style="border:0;padding:0">
+          <span class="adm-row__main"><span class="md-body-large">Мои правила стиля</span><span class="md-body-small adm-muted">Без длинных тире, без «не просто А, а Б», без канцелярита</span></span>
+          <input type="checkbox" name="styleRules" value="1" checked={cfg.styleRules} /><span class="adm-switch__track" />
+        </label>
+        <label class="adm-switch adm-row" style="border:0;padding:0">
+          <span class="adm-row__main"><span class="md-body-large">Вырезать хэштеги в Telegram</span><span class="md-body-small adm-muted">Пост уходит в канал без тегов</span></span>
+          <input type="checkbox" name="tgStripTags" value="1" checked={cfg.tgStripTags} /><span class="adm-switch__track" />
+        </label>
+        <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
+      </form>
+
+      <form method="post" class="adm-card adm-form">
+        <input type="hidden" name="_action" value="uploads" />
+        <h2 class="md-title-medium">Загрузки гостей</h2>
+        <div class="adm-fields">
+          <label class="adm-field"><span>Файлов в сутки с одного IP</span><input class="adm-input" type="number" min="0" max="10000" name="limit" value={s.uploadLimit} required /><small>0 = форма «Прислать фото» выключена</small></label>
+          <div class="adm-field"><span>Хранилище</span><span class="md-body-large">до {Math.round(LIMITS.storageBytes / 1024 ** 3)} ГБ</span><small>Размер файла задан в коде (media-core.ts)</small></div>
+        </div>
+        <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
+      </form>
+
+      <form method="post" class="adm-card adm-form">
+        <input type="hidden" name="_action" value="sensitive" />
+        <h2 class="md-title-medium">Чувствительный контент (18+)</h2>
+        <label class="adm-switch adm-row" style="border:0;padding:0">
+          <span class="adm-row__main"><span class="md-body-large">Спрашивать «Мне есть 18»</span><span class="md-body-small adm-muted">Один раз, ответ запоминается в браузере и снимает размытие у всех постов</span></span>
+          <input type="checkbox" name="ask18" value="1" checked={cfg.ask18} /><span class="adm-switch__track" />
+        </label>
+        <label class="adm-switch adm-row" style="border:0;padding:0">
+          <span class="adm-row__main"><span class="md-body-large">Выключать Instagram, TikTok и Shorts</span><span class="md-body-small adm-muted">Когда у поста ставишь флаг 18+</span></span>
+          <input type="checkbox" name="sensitiveOff" value="1" checked={cfg.sensitiveOff} /><span class="adm-switch__track" />
+        </label>
+        <label class="adm-switch adm-row" style="border:0;padding:0">
+          <span class="adm-row__main"><span class="md-body-large">Спойлер в Telegram</span><span class="md-body-small adm-muted">Фото и видео под размытием</span></span>
+          <input type="checkbox" name="tgSpoiler" value="1" checked={cfg.tgSpoiler} /><span class="adm-switch__track" />
+        </label>
+        <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
+      </form>
+
+      <div class="adm-card">
+        <div class="adm-row" style="border:0;padding:0">
+          <span class="adm-row__main"><span class="md-body-large">Посещаемость в Метриках</span><span class="md-body-small adm-muted">Cloudflare Web Analytics: CF_API_TOKEN, CF_ACCOUNT_ID, CF_SITE_TAG</span></span>
+          <span class:list={['adm-pill', cfConfigured() ? 'is-good' : 'is-warn']}>{cfConfigured() ? 'Подключено' : 'Не настроено'}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</AdminLayout>

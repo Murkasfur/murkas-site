@@ -4,8 +4,8 @@ import Icon from '../Icon.astro';
 import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
 import type { PublicPost } from '../../lib/posts';
 
-interface Props { post: PublicPost; lang: Lang; single?: boolean }
-const { post: p, lang, single = false } = Astro.props;
+interface Props { post: PublicPost; lang: Lang; single?: boolean; ask18?: boolean }
+const { post: p, lang, single = false, ask18 = false } = Astro.props;
 const t = useTranslations(lang);
 const date = new Date(`${p.date.replace(' ', 'T')}Z`).toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-CA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Toronto' }).replace(/\s?г\.$/, '');
 const href = localizePath(`/posts/${p.id}`, lang);
@@ -49,6 +49,7 @@ const views = lang === 'ru'
           <span class="md-title-medium">{t('posts.sensitive')}</span>
           <span class="md-body-medium">{t('posts.sensitiveText')}</span>
           <button type="button" class="md-btn md-btn--tonal" data-reveal>{t('posts.show')}</button>
+          {ask18 && <button type="button" class="link-btn post__adult md-label-large" data-adult>{t('posts.adult')}</button>}
         </div>
       )}
     </div>

@@ -60,6 +60,7 @@ const learningKinds = [
           <a class="pf-icon-link" href={`mailto:${profile.email}`} aria-label={t.email}><Icon name="mail" /></a>
           {profile.linkedin && <a class="pf-icon-link" href={profile.linkedin.href} target="_blank" rel="noopener me" aria-label="LinkedIn"><PfGlyph text="in" /></a>}
           {profile.upwork && <a class="pf-icon-link" href={profile.upwork.href} target="_blank" rel="noopener me" aria-label="Upwork"><PfGlyph text="Up" /></a>}
+          {profile.contra && <a class="pf-icon-link" href={profile.contra.href} target="_blank" rel="noopener me" aria-label="Contra"><PfGlyph text="C" /></a>}
         </span>
       </div>
       <dl class="pf-stats">
@@ -272,13 +273,14 @@ const learningKinds = [
       <h2 id="hire-title" class="pf-h2">{t.withMe}</h2>
       <p class="pf-sub muted">{t.withMeSub}</p>
     </div>
-    {pf.hiring.open && (
+    {pf.hiring.open && pf.freelance.open && (
       <div class="pf-seg pf-withme__seg" role="tablist" aria-label={t.withMe}>
         <button type="button" role="tab" aria-selected="true" data-wm="freelance">{t.freelance}</button>
         <button type="button" role="tab" aria-selected="false" data-wm="hire">{t.hireMe}</button>
       </div>
     )}
-    <div class="pf-withme__cards" data-wm-show="freelance">
+    <div class="pf-withme__cards" data-wm-show={pf.freelance.open ? 'freelance' : 'hire'}>
+      {pf.freelance.open && (
       <article class="pf-freelance" data-wm-card="freelance">
         <div class="pf-freelance__top">
           <p class="pf-status pf-status--sm"><span class="pf-status__dot" aria-hidden="true"></span>{t.takingProjects}</p>
@@ -295,6 +297,7 @@ const learningKinds = [
           {pf.pricing.launch.spots - pf.pricing.launch.taken > 0 && <span class="pf-launch-line">{t.launchLine(pf.pricing.launch.percent, pf.pricing.launch.spots)}</span>}
         </p>
       </article>
+      )}
       {pf.hiring.open && (
         <article class="pf-hirecard" data-wm-card="hire">
           <p class="pf-status pf-status--sm"><span class="pf-status__dot" aria-hidden="true"></span>{t.openRoles}</p>

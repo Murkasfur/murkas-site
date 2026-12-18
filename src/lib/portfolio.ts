@@ -4,6 +4,7 @@
 // проекты через Telegram-бота, достаточно в getPortfolio() дочитать их
 // из KV/D1 и смешать со списком из файла - страницы менять не придётся.
 import * as data from '../data/portfolio';
+import { getLive, handleOf } from './portfolio-live';
 import type { L, Project, Role } from '../data/portfolio';
 
 export type Lang = 'en' | 'ru';
@@ -22,17 +23,38 @@ export type Portfolio = {
 };
 
 export async function getPortfolio(): Promise<Portfolio> {
-  const projects = [...data.projects].sort((a, b) => b.sort.localeCompare(a.sort));
+  // живые поля из админки поверх данных из файла
+  const live = await getLive();
+  const hidden = new Set(live.hidden ?? []);
+  const projects = data.projects.filter((p) => !hidden.has(p.slug)).sort((a, b) => b.sort.localeCompare(a.sort));
+  const rate = { ...data.profile.rate, from: live.rateFrom ?? data.profile.rate.from, to: live.rateTo ?? data.profile.rate.to };
+  const link = (u: string | null | undefined, fallback: typeof data.profile.linkedin) => (u === undefined ? fallback : u ? { href: u, handle: handleOf(u) } : null);
+  const profile = {
+    ...data.profile,
+    rate,
+    status: live.status?.en ? live.status : data.profile.status,
+    cv: live.cv === undefined ? data.profile.cv : live.cv,
+    linkedin: link(live.linkedin, data.profile.linkedin),
+    upwork: link(live.upwork, data.profile.upwork as typeof data.profile.linkedin),
+    contra: link(live.contra, data.profile.contra),
+  };
+  const spots = live.launchSpots ?? data.pricing.launch.spots;
+  const launch = {
+    ...data.pricing.launch,
+    spots,
+    // выключенная скидка = все места заняты, блок прячется
+    taken: live.launchOn === false ? spots : Math.min(spots, live.launchTaken ?? data.pricing.launch.taken),
+  };
   return {
-    profile: data.profile,
+    profile,
     skills: data.skills,
     learning: data.learning,
     process: data.process,
     services: data.services,
-    freelance: data.freelance,
-    hiring: data.hiring,
+    freelance: { ...data.freelance, open: live.freelanceOpen ?? data.freelance.open },
+    hiring: { ...data.hiring, open: live.hiringOpen ?? data.hiring.open },
     stackFilters: data.stackFilters,
-    pricing: data.pricing,
+    pricing: { ...data.pricing, hourly: `$${rate.from}–${rate.to}`, launch },
     finder: data.finder,
     projects,
   };

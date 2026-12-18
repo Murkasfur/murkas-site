@@ -14,6 +14,7 @@ const contacts = [
   { key: 'github', label: 'GitHub', value: profile.github.handle, href: profile.github.href, icon: 'github' as const },
   ...(profile.linkedin ? [{ key: 'linkedin', label: 'LinkedIn', value: profile.linkedin.handle, href: profile.linkedin.href, glyph: 'in' }] : []),
   ...(profile.upwork ? [{ key: 'upwork', label: 'Upwork', value: tx(profile.upwork.handle, lang) || t.freelance, href: profile.upwork.href, glyph: 'Up' }] : []),
+  ...(profile.contra ? [{ key: 'contra', label: 'Contra', value: profile.contra.handle, href: profile.contra.href, glyph: 'C' }] : []),
 ];
 
 ---

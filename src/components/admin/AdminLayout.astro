@@ -6,6 +6,7 @@ import '../../styles/theme.css';
 import '../../styles/admin.css';
 import Icon, { type IconName } from '../Icon.astro';
 import { takeFlash } from '../../lib/admin/kit';
+import { env } from 'cloudflare:workers';
 
 interface Props {
   title: string;
@@ -15,16 +16,18 @@ interface Props {
 const { title, active, subtitle } = Astro.props;
 const flash = takeFlash(Astro);
 const email = Astro.locals.admin?.email ?? '';
+// сколько ждёт модерации - бейдж у «Медиа»
+const pending = (await env.DB.prepare(`SELECT count(*) AS n FROM media WHERE status = 'pending'`).first<number>('n').catch(() => 0)) ?? 0;
 
-type Item = { key: string; label: string; icon: IconName; href?: string };
+type Item = { key: string; label: string; icon: IconName; href?: string; badge?: number };
 const groups: { title?: string; items: Item[] }[] = [
   { items: [{ key: 'overview', label: 'Обзор', icon: 'dashboard', href: '/admin' }] },
   {
     title: 'Контент',
     items: [
       { key: 'posts', label: 'Посты', icon: 'article', href: '/admin/posts' },
-      { key: 'media', label: 'Медиа', icon: 'image', href: '/admin/media' },
       { key: 'events', label: 'Ивенты', icon: 'event', href: '/admin/events' },
+      { key: 'media', label: 'Медиа', icon: 'image', href: '/admin/media', badge: pending },
       { key: 'dates', label: 'Важные даты', icon: 'cake', href: '/admin/dates' },
       { key: 'characters', label: 'Персонажи', icon: 'pets', href: '/admin/characters' },
     ],
@@ -34,15 +37,15 @@ const groups: { title?: string; items: Item[] }[] = [
     items: [
       { key: 'home', label: 'Главная', icon: 'home', href: '/admin/home' },
       { key: 'pages', label: 'Страницы', icon: 'grid_view', href: '/admin/pages' },
-      { key: 'hidden', label: 'Скрытые страницы', icon: 'visibility_off' },
-      { key: 'portfolio', label: 'Портфолио', icon: 'work' },
+      { key: 'hidden', label: 'Скрытые страницы', icon: 'flight', href: '/admin/hidden' },
+      { key: 'portfolio', label: 'Портфолио', icon: 'work', href: '/admin/portfolio' },
     ],
   },
   {
-    title: 'Трафик',
+    title: 'Аналитика',
     items: [
-      { key: 'links', label: 'Ссылки', icon: 'link', href: '/admin/links' },
       { key: 'metrics', label: 'Метрики', icon: 'bar_chart', href: '/admin/metrics' },
+      { key: 'links', label: 'Ссылки', icon: 'link', href: '/admin/links' },
     ],
   },
 ];
@@ -66,6 +69,9 @@ const groups: { title?: string; items: Item[] }[] = [
           <span class="md-body-small adm-muted">админка</span>
         </span>
       </a>
+      <form method="post" action="/admin/posts" class="adm-new">
+        <button class="md-btn md-btn--filled" name="_action" value="create"><Icon name="add" size={20} />Новый пост</button>
+      </form>
       <nav class="adm-nav">
         {
           groups.map((g) => (
@@ -76,6 +82,7 @@ const groups: { title?: string; items: Item[] }[] = [
                   <a class:list={['adm-nav__item', { 'is-active': it.key === active }]} href={it.href}>
                     <Icon name={it.icon} size={22} />
                     <span class="md-label-large">{it.label}</span>
+                    {it.badge ? <span class="adm-badge md-label-small">{it.badge > 99 ? '99+' : it.badge}</span> : null}
                   </a>
                 ) : (
                   <span class="adm-nav__item is-soon" title="Скоро">
@@ -90,6 +97,10 @@ const groups: { title?: string; items: Item[] }[] = [
         }
       </nav>
       <div class="adm-side__foot">
+        <a class:list={['adm-nav__item', { 'is-active': active === 'settings' }]} href="/admin/settings">
+          <Icon name="settings" size={22} />
+          <span class="md-label-large">Настройки</span>
+        </a>
         <a class="adm-nav__item" href="/" target="_blank" rel="noopener">
           <Icon name="open_in_new" size={22} />
           <span class="md-label-large">Открыть сайт</span>
@@ -98,10 +109,11 @@ const groups: { title?: string; items: Item[] }[] = [
           <Icon name="arrow_back" size={22} />
           <span class="md-label-large">Выйти</span>
         </a>
-        {email && <div class="md-body-small adm-muted adm-email">{email}</div>}
+        {email && <div class="adm-email"><span class="md-body-small adm-muted">Вход через Cloudflare Access</span><span class="md-body-medium">{email}</span></div>}
       </div>
     </aside>
 
+    <div class="adm-scrim" data-scrim hidden></div>
     <main class="adm-main">
       <header class="adm-head">
         <button class="adm-burger" type="button" aria-label="Меню" data-burger>
@@ -127,7 +139,14 @@ const groups: { title?: string; items: Item[] }[] = [
     <script>
       // меню на телефоне
       const side = document.getElementById('adm-side');
-      document.querySelector('[data-burger]')?.addEventListener('click', () => side?.classList.toggle('is-open'));
+      const scrim = document.querySelector<HTMLElement>('[data-scrim]');
+      const menu = (open: boolean) => {
+        side?.classList.toggle('is-open', open);
+        if (scrim) scrim.hidden = !open;
+      };
+      document.querySelector('[data-burger]')?.addEventListener('click', () => menu(!side?.classList.contains('is-open')));
+      scrim?.addEventListener('click', () => menu(false));
+      addEventListener('keydown', (e) => e.key === 'Escape' && menu(false));
       // сообщение «Сохранило» само уходит
       const fl = document.querySelector<HTMLElement>('[data-flash].is-ok');
       if (fl) setTimeout(() => fl.classList.add('is-gone'), 4000);

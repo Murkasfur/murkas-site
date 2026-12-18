@@ -1,0 +1,348 @@
+---
+// Скрытые страницы (рейсы Murkas Air из Терминала М): правка без ключа IKEA_TOKEN.
+//   ?p=wishlist - чемоданы, ?p=crew - экипаж, ?p=ikea - отметки ИКЕА, ?p=countries - страны
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, oneOf, file, putImage } from '../../lib/admin/kit';
+import { hiddenPages } from '../../data/hidden-pages';
+import { getWishes, saveWishes } from '../../lib/wishlist';
+import { cleanItem, COLORS, KINDS, STATUSES, MAX_ITEMS, type WishItem } from '../../lib/wishlist-view';
+import { getCrew, saveCrew } from '../../lib/crew';
+import { cleanMember, POSTS, MAX_CREW, type CrewMember } from '../../lib/crew-view';
+import { getMarks, saveMarks, stores, isStoreId } from '../../lib/ikea';
+import { getCountryMarks, saveCountryMarks, countries, isCountry, isMark, type CountryMark } from '../../lib/countries';
+
+export const prerender = false;
+
+type P = 'wishlist' | 'crew' | 'ikea' | 'countries';
+const p = (oneOf(Astro.url.searchParams.get('p'), ['wishlist', 'crew', 'ikea', 'countries'] as const) ?? 'wishlist') as P;
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const ST_RU: Record<string, string> = { idea: 'Идея', save: 'Коплю', work: 'В работе', done: 'Прибыло' };
+const KIND_RU: Record<string, string> = { dream: 'Мечта', plan: 'План' };
+const MARK_RU: Record<CountryMark, string> = { v: 'Был', l: 'Жил', w: 'Хочу' };
+const regionRu = new Intl.DisplayNames(['ru'], { type: 'region' });
+const regionEn = new Intl.DisplayNames(['en'], { type: 'region' });
+const countryName = (a: string) => {
+  try {
+    return regionRu.of(a) ?? a;
+  } catch {
+    return a;
+  }
+};
+
+/** Поля формы с префиксом -> объект для cleanItem / cleanMember */
+const fields = (f: FormData, keys: string[]) => Object.fromEntries(keys.map((k) => [k, String(f.get(k) ?? '')]));
+
+const res = await handlePost(Astro, {
+  // ---- чемоданы ----
+  async wish(f, id) {
+    const items = await getWishes(true);
+    const raw = { ...fields(f, ['code', 'title', 'desc', 'titleEn', 'descEn', 'kind', 'st', 'when', 'whenEn', 'link', 'linkLabel', 'color']), id: id === 'new' ? '' : id };
+    const item = cleanItem(raw);
+    if (!item) return { ok: false, text: 'Нужны код из 3 букв или цифр и название' };
+    const at = items.findIndex((x) => x.id === id);
+    if (at >= 0) items[at] = item;
+    else {
+      if (items.length >= MAX_ITEMS) return { ok: false, text: 'Лента полная' };
+      item.id = crypto.randomUUID().slice(0, 8);
+      items.push(item);
+    }
+    await saveWishes(items);
+    return at >= 0 ? `Чемодан ${item.code} сохранён` : `Чемодан ${item.code} на ленте`;
+  },
+  async wishMove(_f, arg) {
+    const [id, d] = arg.split('|');
+    const items = await getWishes(true);
+    const at = items.findIndex((x) => x.id === id);
+    const to = at + (d === 'up' ? -1 : 1);
+    if (at < 0 || to < 0 || to >= items.length) return 'Готово';
+    [items[at], items[to]] = [items[to], items[at]];
+    await saveWishes(items);
+    return 'Порядок обновлён';
+  },
+  async wishDel(_f, id) {
+    const items = await getWishes(true);
+    await saveWishes(items.filter((x) => x.id !== id));
+    return 'Чемодан снят с ленты';
+  },
+  // ---- экипаж ----
+  async crew(f, id) {
+    const crew = await getCrew(true);
+    const old = crew.find((x) => x.id === id);
+    const raw: Record<string, unknown> = { ...fields(f, ['name', 'post', 'role', 'roleEn', 'about', 'aboutEn', 'base', 'city', 'skills', 'next', 'link', 'img']), id: id === 'new' ? '' : id, tall: f.get('tall') === '1' };
+    const up = file(f, 'photo');
+    if (up) raw.img = `https://murkas.net/media/${await putImage(up)}?w=400`;
+    else if (!raw.img && old) raw.img = old.img;
+    const m = cleanMember(raw);
+    if (!m) return { ok: false, text: 'Нужно имя' };
+    if (m.post) for (const o of crew) if (o.post === m.post && o.id !== m.id) delete o.post;
+    const at = crew.findIndex((x) => x.id === id);
+    if (at >= 0) crew[at] = m;
+    else {
+      if (crew.length >= MAX_CREW) return { ok: false, text: 'Экипаж полный' };
+      m.id = crypto.randomUUID().slice(0, 8);
+      crew.push(m);
+    }
+    await saveCrew(crew);
+    return `${m.name}: сохранено`;
+  },
+  async crewDel(_f, id) {
+    const crew = await getCrew(true);
+    await saveCrew(crew.filter((x) => x.id !== id));
+    return 'Списан на землю';
+  },
+  // ---- ИКЕА ----
+  async ikea(f, arg) {
+    const [id, s] = arg.split('|');
+    if (!isStoreId(id)) return { ok: false, text: 'Нет такого магазина' };
+    const marks = await getMarks(true);
+    const d = str(f, `d_${id}`, 10);
+    if (s === 'x') delete marks[id];
+    else if (s === 'v' || s === 'w') marks[id] = s === 'v' && d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? { s: 'v', d } : { s };
+    await saveMarks(marks);
+    return 'Отметка сохранена';
+  },
+  // ---- страны ----
+  async country(_f, arg) {
+    const [a, m] = arg.split('|');
+    if (!isCountry(a)) return { ok: false, text: 'Нет такой страны' };
+    const marks = await getCountryMarks(true);
+    if (m === 'x') delete marks[a];
+    else if (isMark(m)) marks[a] = m;
+    await saveCountryMarks(marks);
+    return `${countryName(a)}: ${isMark(m) ? MARK_RU[m] : 'отметка снята'}`;
+  },
+});
+if (res) return res;
+
+const [wishes, crew, ikeaMarks, cMarks] = await Promise.all([getWishes(true), getCrew(true), getMarks(true), getCountryMarks(true)]);
+const ikeaVisited = Object.values(ikeaMarks).filter((m) => m.s === 'v').length;
+const ikeaWant = Object.values(ikeaMarks).filter((m) => m.s === 'w').length;
+const cCount = (m: CountryMark) => Object.values(cMarks).filter((x) => x === m).length;
+const board = [
+  { key: 'ikea', no: 'MK001', code: 'IKA', title: 'Все ИКЕА мира', path: '/ikea', stat: `был в ${ikeaVisited}, хочу ${ikeaWant} · ${stores.length} магазинов` },
+  { key: 'countries', no: 'MK002', code: 'WLD', title: 'Где я был', path: '/countries', stat: `был ${cCount('v')}, жил ${cCount('l')}, хочу ${cCount('w')}` },
+  { key: 'wishlist', no: 'MK003', code: 'FTR', title: 'Хочу в будущем', path: '/wishlist', stat: `${wishes.length} чемоданов на ленте` },
+  { key: 'crew', no: 'STAFF', code: 'CRW', title: 'Экипаж', path: '/crew', stat: `${crew.length} человек` },
+];
+void hiddenPages;
+const ql = q.toLowerCase();
+const storeHits = p === 'ikea' && q ? stores.filter((s) => [s.n, s.nr, s.c, s.cr, s.cc].some((x) => x?.toLowerCase().includes(ql))).slice(0, 30) : [];
+const markedStores = stores.filter((s) => ikeaMarks[s.id]).sort((a, b) => (ikeaMarks[a.id].s === ikeaMarks[b.id].s ? a.c.localeCompare(b.c) : ikeaMarks[a.id].s === 'v' ? -1 : 1));
+const countryHits = p === 'countries' && q
+  ? countries.filter((c) => [countryName(c.a), (() => { try { return regionEn.of(c.a); } catch { return ''; } })(), c.a].some((x) => x?.toLowerCase().includes(ql))).slice(0, 30)
+  : [];
+const markedCountries = Object.entries(cMarks).sort((a, b) => a[1].localeCompare(b[1]) || countryName(a[0]).localeCompare(countryName(b[0]), 'ru'));
+const blankWish: WishItem = { id: 'new', code: '', title: '', desc: '', kind: 'plan', st: 'idea', when: '', color: COLORS[0] };
+const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: '' };
+---
+
+<AdminLayout title="Скрытые страницы" active="hidden" subtitle="Рейсы Murkas Air из Терминала М. Правятся здесь, ключ на самих страницах не нужен">
+  <section class="hp">
+    <nav class="hp-board">
+      <span class="hp-board__title md-label-large"><Icon name="flight" size={18} />ТЕРМИНАЛ М · ВЫЛЕТЫ</span>
+      {board.map((b) => (
+        <a class:list={['hp-flight', { 'is-on': b.key === p }]} href={`?p=${b.key}`}>
+          <span class="hp-flight__no"><b>{b.no}</b><span>{b.code}</span></span>
+          <span class="hp-flight__main"><span class="md-title-small">{b.title}</span><span class="md-body-small">{b.path} · {b.stat}</span></span>
+        </a>
+      ))}
+    </nav>
+
+    <div class="adm-card hp-panel">
+      {p === 'wishlist' && (
+        <>
+          <div class="adm-card__head">
+            <div><h2 class="md-title-medium">Хочу в будущем</h2><p class="md-body-small adm-muted">Порядок здесь = порядок на ленте. «Прибыло» уезжают в конец</p></div>
+            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/wishlist" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+          </div>
+          <div class="adm-list">
+            {[...wishes, blankWish].map((it, i) => (
+              <form method="post" class="hp-item">
+                {it.id !== 'new' ? (
+                  <div class="adm-row" style="border:0;padding:4px 0">
+                    <span class="hp-bag" style={`background:${it.color}`} />
+                    <span class="md-title-small hp-code">{it.code}</span>
+                    <span class="adm-row__main"><span class="md-body-large">{it.title}</span><span class="md-body-small adm-muted">{it.when} · {KIND_RU[it.kind]}</span></span>
+                    <span class:list={['adm-pill', { 'is-good': it.st === 'done', 'is-warn': it.st === 'work' }]}>{ST_RU[it.st]}</span>
+                    <button class="adm-iconbtn" name="_action" value={`wishMove:${it.id}|up`} disabled={i === 0} title="Выше"><Icon name="chevron_left" size={18} class="rot90" /></button>
+                    <button class="adm-iconbtn" name="_action" value={`wishMove:${it.id}|down`} disabled={i === wishes.length - 1} title="Ниже"><Icon name="chevron_right" size={18} class="rot90" /></button>
+                  </div>
+                ) : null}
+                <details class="adm-more" open={it.id === 'new' && wishes.length === 0}>
+                  <summary>{it.id === 'new' ? '+ Новый чемодан' : 'Изменить'}</summary>
+                  <div class="adm-form">
+                    <div class="adm-fields">
+                      <label class="adm-field"><span>Код (3 знака)</span><input class="adm-input" name="code" maxlength="3" required value={it.code} placeholder="YYZ" /></label>
+                      <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="80" required value={it.title} /></label>
+                      <label class="adm-field"><span>Title (EN)</span><input class="adm-input" name="titleEn" maxlength="80" value={it.titleEn ?? ''} /></label>
+                      <label class="adm-field"><span>Когда</span><input class="adm-input" name="when" maxlength="20" value={it.when} placeholder="2027" /></label>
+                      <label class="adm-field"><span>When (EN)</span><input class="adm-input" name="whenEn" maxlength="20" value={it.whenEn ?? ''} /></label>
+                      <label class="adm-field"><span>Вид</span><select name="kind">{KINDS.map((k) => <option value={k} selected={it.kind === k}>{KIND_RU[k]}</option>)}</select></label>
+                      <label class="adm-field"><span>Статус</span><select name="st">{STATUSES.map((s) => <option value={s} selected={it.st === s}>{ST_RU[s]}</option>)}</select></label>
+                    </div>
+                    <div class="adm-fields">
+                      <label class="adm-field"><span>Описание</span><textarea name="desc" maxlength="400" rows="2">{it.desc}</textarea></label>
+                      <label class="adm-field"><span>Description (EN)</span><textarea name="descEn" maxlength="400" rows="2">{it.descEn ?? ''}</textarea></label>
+                    </div>
+                    <div class="adm-fields">
+                      <label class="adm-field"><span>Ссылка</span><input class="adm-input" name="link" maxlength="300" value={it.link ?? ''} placeholder="https://… или /ikea" /></label>
+                      <label class="adm-field"><span>Подпись ссылки</span><input class="adm-input" name="linkLabel" maxlength="24" value={it.linkLabel ?? ''} /></label>
+                    </div>
+                    <div class="hp-colors">
+                      {COLORS.map((c) => <label class="hp-color" style={`background:${c}`}><input type="radio" name="color" value={c} checked={it.color === c} /></label>)}
+                    </div>
+                    <div class="adm-actions">
+                      <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`wish:${it.id}`}>{it.id === 'new' ? 'Положить на ленту' : 'Сохранить'}</button>
+                      {it.id !== 'new' && <button class="md-btn md-btn--text md-btn--sm md-btn--danger" name="_action" value={`wishDel:${it.id}`} formnovalidate data-confirm={`Снять «${it.title}» с ленты?`}>Удалить</button>}
+                    </div>
+                  </div>
+                </details>
+              </form>
+            ))}
+          </div>
+        </>
+      )}
+
+      {p === 'crew' && (
+        <>
+          <div class="adm-card__head">
+            <div><h2 class="md-title-medium">Экипаж</h2><p class="md-body-small adm-muted">Один человек на пост. Новый хозяин поста вытесняет прошлого в список</p></div>
+            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/crew" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+          </div>
+          <div class="adm-list">
+            {[...crew, blankCrew].map((m) => (
+              <form method="post" enctype="multipart/form-data" class="hp-item">
+                {m.id !== 'new' ? (
+                  <div class="adm-row" style="border:0;padding:4px 0">
+                    <img class="adm-thumb" src={m.img} alt="" loading="lazy" />
+                    <span class="adm-row__main"><span class="md-body-large">{m.name}</span><span class="md-body-small adm-muted">{m.role}{m.city ? ` · ${m.city}` : ''}</span></span>
+                    <span class="adm-pill">{m.post ? `${m.post} · ${POSTS[m.post].ru}` : 'без поста'}</span>
+                  </div>
+                ) : null}
+                <details class="adm-more">
+                  <summary>{m.id === 'new' ? '+ Новый член экипажа' : 'Изменить'}</summary>
+                  <div class="adm-form">
+                    <div class="adm-fields">
+                      <label class="adm-field"><span>Имя</span><input class="adm-input" name="name" maxlength="40" required value={m.name} /></label>
+                      <label class="adm-field"><span>Пост</span>
+                        <select name="post">
+                          <option value="">Без поста</option>
+                          {Object.entries(POSTS).map(([k, v]) => <option value={k} selected={m.post === k}>{k} · {v.ru}{crew.some((o) => o.post === k && o.id !== m.id) ? ' (занят)' : ''}</option>)}
+                        </select>
+                      </label>
+                      <label class="adm-field"><span>Роль</span><input class="adm-input" name="role" maxlength="80" value={m.role} /></label>
+                      <label class="adm-field"><span>Role (EN)</span><input class="adm-input" name="roleEn" maxlength="80" value={m.roleEn ?? ''} /></label>
+                      <label class="adm-field"><span>База (3 буквы)</span><input class="adm-input" name="base" maxlength="3" value={m.base ?? ''} placeholder="YYZ" /></label>
+                      <label class="adm-field"><span>Город</span><input class="adm-input" name="city" maxlength="40" value={m.city ?? ''} /></label>
+                      <label class="adm-field"><span>Следующий рейс</span><input class="adm-input" name="next" maxlength="40" value={m.next ?? ''} placeholder="DraCon V" /></label>
+                      <label class="adm-field"><span>Навыки</span><input class="adm-input" name="skills" value={m.skills.join(', ')} placeholder="через запятую" /></label>
+                    </div>
+                    <div class="adm-fields">
+                      <label class="adm-field"><span>О себе</span><textarea name="about" maxlength="400" rows="2">{m.about ?? ''}</textarea></label>
+                      <label class="adm-field"><span>About (EN)</span><textarea name="aboutEn" maxlength="400" rows="2">{m.aboutEn ?? ''}</textarea></label>
+                    </div>
+                    <div class="adm-fields">
+                      <label class="adm-field"><span>Ссылка на имени</span><input class="adm-input" name="link" maxlength="400" value={m.link ?? ''} placeholder="https://" /></label>
+                      <label class="adm-field"><span>Картинка (адрес)</span><input class="adm-input" name="img" maxlength="400" value={m.img} placeholder="/img/crew/… или https://" /></label>
+                      <label class="adm-field"><span>Или загрузить</span><input type="file" name="photo" accept="image/*" /></label>
+                    </div>
+                    <label class="adm-check"><input type="checkbox" name="tall" value="1" checked={!!m.tall} />Высокий: вытянутая аватарка, ростомер и тряска страницы</label>
+                    <div class="adm-actions">
+                      <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`crew:${m.id}`}>{m.id === 'new' ? 'Добавить' : 'Сохранить'}</button>
+                      {m.id !== 'new' && <button class="md-btn md-btn--text md-btn--sm md-btn--danger" name="_action" value={`crewDel:${m.id}`} formnovalidate data-confirm={`Убрать ${m.name} из экипажа?`}>Удалить</button>}
+                    </div>
+                  </div>
+                </details>
+              </form>
+            ))}
+          </div>
+        </>
+      )}
+
+      {p === 'ikea' && (
+        <>
+          <div class="adm-card__head">
+            <div><h2 class="md-title-medium">Все ИКЕА мира</h2><p class="md-body-small adm-muted">Был в {ikeaVisited} из {stores.length}, хочу в {ikeaWant}</p></div>
+            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/ikea" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+          </div>
+          <form method="get" class="adm-form--inline">
+            <input type="hidden" name="p" value="ikea" />
+            <input class="adm-input" type="search" name="q" value={q} placeholder="Город, страна (CA) или название" style="flex:1" />
+            <button class="md-btn md-btn--tonal md-btn--sm">Найти</button>
+          </form>
+          <form method="post" class="adm-list">
+            {(q ? storeHits : markedStores).map((s) => {
+              const m = ikeaMarks[s.id];
+              return (
+                <div class="adm-row" style="flex-wrap:wrap">
+                  <span class="adm-row__main">
+                    <span class="md-body-large">{s.cr ?? s.c} · {s.nr ?? s.n}{s.x ? ' (закрыт)' : ''}</span>
+                    <span class="md-body-small adm-muted">{countryName(s.cc)}{s.o ? ` · с ${s.o}` : ''}{s.t === 's' ? ' · маленький формат' : ''}</span>
+                  </span>
+                  {m && <span class:list={['adm-pill', m.s === 'v' ? 'is-good' : 'is-warn']}>{m.s === 'v' ? `был${m.d ? ` ${m.d}` : ''}` : 'хочу'}</span>}
+                  <input class="adm-input" type="date" name={`d_${s.id}`} value={m?.d ?? ''} style="width:auto;min-height:36px;padding:4px 8px" title="Дата визита" />
+                  <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`ikea:${s.id}|v`}>Был</button>
+                  <button class="md-btn md-btn--outlined md-btn--sm" name="_action" value={`ikea:${s.id}|w`}>Хочу</button>
+                  {m && <button class="adm-iconbtn is-danger" name="_action" value={`ikea:${s.id}|x`} title="Снять отметку"><Icon name="close" size={18} /></button>}
+                </div>
+              );
+            })}
+            {q && !storeHits.length && <div class="adm-empty md-body-medium">Ничего не нашлось</div>}
+            {!q && !markedStores.length && <div class="adm-empty md-body-medium">Отметок пока нет. Найди магазин поиском</div>}
+          </form>
+        </>
+      )}
+
+      {p === 'countries' && (
+        <>
+          <div class="adm-card__head">
+            <div><h2 class="md-title-medium">Где я был</h2><p class="md-body-small adm-muted">Был {cCount('v')}, жил {cCount('l')}, хочу {cCount('w')} · всего {countries.filter((c) => c.s).length} стран</p></div>
+            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/countries" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+          </div>
+          <form method="get" class="adm-form--inline">
+            <input type="hidden" name="p" value="countries" />
+            <input class="adm-input" type="search" name="q" value={q} placeholder="Страна по-русски или по-английски" style="flex:1" />
+            <button class="md-btn md-btn--tonal md-btn--sm">Найти</button>
+          </form>
+          <form method="post" class="adm-list">
+            {(q ? countryHits.map((c) => c.a) : markedCountries.map(([a]) => a)).map((a) => (
+              <div class="adm-row" style="flex-wrap:wrap">
+                <span class="adm-row__main"><span class="md-body-large">{countryName(a)}</span><span class="md-body-small adm-muted">{a}</span></span>
+                {cMarks[a] && <span class:list={['adm-pill', cMarks[a] === 'w' ? 'is-warn' : 'is-good']}>{MARK_RU[cMarks[a]]}</span>}
+                {(['v', 'l', 'w'] as const).map((m) => <button class:list={['md-btn md-btn--sm', cMarks[a] === m ? 'md-btn--filled' : 'md-btn--outlined']} name="_action" value={`country:${a}|${m}`}>{MARK_RU[m]}</button>)}
+                {cMarks[a] && <button class="adm-iconbtn is-danger" name="_action" value={`country:${a}|x`} title="Снять"><Icon name="close" size={18} /></button>}
+              </div>
+            ))}
+            {q && !countryHits.length && <div class="adm-empty md-body-medium">Ничего не нашлось</div>}
+            {!q && !markedCountries.length && <div class="adm-empty md-body-medium">Отметок пока нет</div>}
+          </form>
+        </>
+      )}
+    </div>
+  </section>
+
+  <style is:global>
+    .hp { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+    .hp-board { display: grid; gap: 4px; padding: 16px 12px; border-radius: 24px; background: #2b2a28; color: #f4efe6; position: sticky; top: 16px; }
+    .hp-board__title { display: flex; gap: 8px; align-items: center; padding: 4px 12px 10px; letter-spacing: 0.04em; }
+    .hp-flight { display: flex; gap: 12px; padding: 10px 12px; border-radius: 14px; color: inherit; text-decoration: none; }
+    .hp-flight:hover { background: rgb(255 255 255 / 0.06); }
+    .hp-flight.is-on { background: #c7f068; color: #1d2a00; }
+    .hp-flight__no { display: grid; font: 500 11px/1.3 var(--font-plain); min-width: 46px; }
+    .hp-flight__no span { font: 600 15px/1.2 var(--font-plain); }
+    .hp-flight__main { display: grid; gap: 2px; }
+    .hp-flight__main .md-body-small { opacity: 0.8; }
+    .hp-panel { min-width: 0; }
+    .hp-item { border-top: 1px solid var(--md-outline-variant); padding: 6px 0 8px; display: grid; gap: 2px; }
+    .hp-item:first-child { border-top: 0; }
+    .hp-bag { width: 10px; height: 36px; border-radius: 5px; flex-shrink: 0; }
+    .hp-code { min-width: 40px; }
+    .hp-colors { display: flex; gap: 6px; flex-wrap: wrap; }
+    .hp-color { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid var(--md-outline-variant); display: grid; place-items: center; }
+    .hp-color input { appearance: none; width: 10px; height: 10px; border-radius: 50%; margin: 0; }
+    .hp-color input:checked { background: #fff; box-shadow: 0 0 0 2px #000; }
+    @media (max-width: 1100px) { .hp { grid-template-columns: 1fr; } .hp-board { position: static; } }
+    @media (max-width: 600px) { .hp-item .adm-row { flex-wrap: wrap; } }
+  </style>
+</AdminLayout>

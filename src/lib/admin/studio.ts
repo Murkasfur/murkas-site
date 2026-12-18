@@ -22,6 +22,18 @@ export type StudioConfig = {
   glossary: string; // как переводить имена и термины, строка на правило
   /** какие платформы включены у нового поста и на каком языке */
   defaults: Partial<Record<PlatformKey, { on: boolean; lang: Lang }>>;
+  /** наборы платформ одной кнопкой в редакторе */
+  presets: { name: string; platforms: PlatformKey[] }[];
+  /** правила стиля Ромы в промпте DeepSeek */
+  styleRules: boolean;
+  /** вырезать хэштеги в Telegram */
+  tgStripTags: boolean;
+  /** 18+: медиа в Telegram под спойлером */
+  tgSpoiler: boolean;
+  /** 18+: на сайте можно один раз ответить «Мне есть 18» */
+  ask18: boolean;
+  /** 18+: сразу выключать Instagram, TikTok и Shorts */
+  sensitiveOff: boolean;
 };
 const CONFIG_KEY = 'studio';
 const DEFAULT_CONFIG: StudioConfig = {
@@ -35,10 +47,21 @@ const DEFAULT_CONFIG: StudioConfig = {
     'кон = con, мит = meet',
   ].join('\n'),
   defaults: { telegram: { on: true, lang: 'ru' }, bluesky: { on: true, lang: 'en' }, x: { on: true, lang: 'en' } },
+  presets: [
+    { name: 'Всё', platforms: ['telegram', 'bluesky', 'x', 'instagram', 'tiktok', 'youtube'] },
+    { name: 'Только RU', platforms: ['telegram'] },
+    { name: 'Без видео', platforms: ['telegram', 'bluesky', 'x'] },
+  ],
+  styleRules: true,
+  tgStripTags: true,
+  tgSpoiler: true,
+  ask18: true,
+  sensitiveOff: true,
 };
-export async function loadConfig(): Promise<StudioConfig> {
-  const raw = (await env.SETTINGS.get(CONFIG_KEY, { type: 'json' })) as Partial<StudioConfig> | null;
-  return { ...DEFAULT_CONFIG, ...(raw ?? {}), defaults: { ...DEFAULT_CONFIG.defaults, ...(raw?.defaults ?? {}) } };
+/** cached = для публичных страниц (KV держит значение до минуты) */
+export async function loadConfig(cached = false): Promise<StudioConfig> {
+  const raw = (await env.SETTINGS.get(CONFIG_KEY, cached ? { type: 'json', cacheTtl: 60 } : { type: 'json' })) as Partial<StudioConfig> | null;
+  return { ...DEFAULT_CONFIG, ...(raw ?? {}), defaults: { ...DEFAULT_CONFIG.defaults, ...(raw?.defaults ?? {}) }, presets: raw?.presets ?? DEFAULT_CONFIG.presets };
 }
 export const saveConfig = (c: StudioConfig) => env.SETTINGS.put(CONFIG_KEY, JSON.stringify(c));
 export const secrets = () => ({ tg: !!vars.TG_BOT_TOKEN, bsky: !!vars.BSKY_APP_PASSWORD, deepseek: !!vars.DEEPSEEK_API_KEY });
@@ -165,6 +188,18 @@ export async function moveMedia(postId: string, mediaId: string, dir: -1 | 1) {
 
 // ---------- DeepSeek ----------
 
+export type Usage = { month: string; calls: number; input: number; output: number };
+const USAGE_KEY = 'studio_usage';
+export async function getUsage(): Promise<Usage> {
+  const month = new Date().toISOString().slice(0, 7);
+  const u = (await env.SETTINGS.get(USAGE_KEY, { type: 'json' })) as Usage | null;
+  return u?.month === month ? u : { month, calls: 0, input: 0, output: 0 };
+}
+async function addUsage(input: number, output: number) {
+  const u = await getUsage();
+  await env.SETTINGS.put(USAGE_KEY, JSON.stringify({ ...u, calls: u.calls + 1, input: u.input + input, output: u.output + output }));
+}
+
 const STYLE = [
   'Пиши живо и просто, как пишет сам автор: короткие фразы, разговорный тон, эмодзи оставляй где были.',
   'Без длинных тире (только дефис), без канцелярита, без конструкций «не просто А, а Б».',
@@ -192,7 +227,8 @@ async function deepseek(cfg: StudioConfig, system: string, user: string, json = 
     res = await call(body);
   }
   if (!res.ok) throw new Error(`DeepSeek ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  await addUsage(data.usage?.prompt_tokens ?? 0, data.usage?.completion_tokens ?? 0).catch(() => {});
   const out = data.choices?.[0]?.message?.content?.trim();
   if (!out) throw new Error('DeepSeek вернул пустой ответ');
   return out;
@@ -208,7 +244,7 @@ export async function translate(cfg: StudioConfig, p: PostRow, note?: string | n
   const sys = [
     `Ты переводишь посты фурри-блогера из соцсетей с ${from === 'ru' ? 'русского на английский' : 'английского на русский'}.`,
     'Верни только перевод, без пояснений и кавычек.',
-    STYLE,
+    cfg.styleRules ? STYLE : '',
     cfg.glossary ? `Глоссарий:\n${cfg.glossary}` : '',
   ].filter(Boolean).join('\n\n');
   const user = note && prev ? `Оригинал:\n${src}\n\nТекущий перевод:\n${prev}\n\nЧто поправить: ${note}` : src;
@@ -220,8 +256,8 @@ export async function shorten(cfg: StudioConfig, text: string, limit: number, la
   const sys = [
     `Сократи пост до ${limit} символов${lang === 'en' ? ' (текст на английском, так и оставь)' : ''}, сохрани смысл и тон. Хэштеги в конце не считай частью смысла, их можно убрать.`,
     'Верни только готовый текст.',
-    STYLE,
-  ].join('\n\n');
+    cfg.styleRules ? STYLE : '',
+  ].filter(Boolean).join('\n\n');
   return deepseek(cfg, sys, text);
 }
 
@@ -270,15 +306,18 @@ async function tg<T>(method: string, form: FormData | Record<string, unknown>): 
   return data.result as T;
 }
 
+/** Telegram с хэштегами или без - по настройке */
+const tgPlatform = (cfg: StudioConfig) => ({ ...platform('telegram')!, hashtags: !cfg.tgStripTags });
+
 const tgLink = (channel: string, mid: number) =>
   channel.startsWith('@') ? `https://t.me/${channel.slice(1)}/${mid}` : `https://t.me/c/${channel.replace(/^-100/, '')}/${mid}`;
 
 async function toTelegram(cfg: StudioConfig, f: Full, t: TargetRow) {
   const chat = cfg.tgChannel.trim();
   if (!chat) throw new Error('Не указан канал: Посты -> Настройки Студии');
-  const pl = platform('telegram')!;
+  const pl = tgPlatform(cfg);
   const text = textFor(f.post, pl, t.lang, t.text);
-  const spoiler = !!f.post.sensitive;
+  const spoiler = !!f.post.sensitive && cfg.tgSpoiler;
   const media = f.media.slice(0, 10);
   type Msg = { message_id: number };
   let first: Msg;
@@ -317,7 +356,7 @@ async function toTelegram(cfg: StudioConfig, f: Full, t: TargetRow) {
 /** Поправить уже вышедший пост в Telegram (текст или подпись) */
 export async function updateTelegram(cfg: StudioConfig, f: Full, t: TargetRow) {
   if (!t.external_id) throw new Error('Пост ещё не выходил в Telegram');
-  const pl = platform('telegram')!;
+  const pl = tgPlatform(cfg);
   const text = textFor(f.post, pl, t.lang, t.text);
   const chat = cfg.tgChannel.trim();
   const mid = Number(t.external_id);
@@ -444,6 +483,11 @@ export async function publish(cfg: StudioConfig, f: Full) {
 export async function markManual(postId: string, k: PlatformKey, url: string | null) {
   await setTarget(postId, k, url ? { status: 'done', url, error: null } : { status: 'idle', error: null });
   if (!url) await env.DB.prepare(`UPDATE post_targets SET url = NULL WHERE post_id = ? AND platform = ?`).bind(postId, k).run();
+}
+
+/** 18+ включили: выключить платформы, где такое не любят (если ещё не выкладывали) */
+export async function sensitiveOff(postId: string) {
+  await env.DB.prepare(`UPDATE post_targets SET enabled = 0 WHERE post_id = ? AND platform IN ('instagram', 'tiktok', 'youtube') AND status != 'done'`).bind(postId).run();
 }
 
 export async function setOwnText(postId: string, k: PlatformKey, text: string | null) {

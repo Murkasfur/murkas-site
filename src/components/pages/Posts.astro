@@ -6,6 +6,7 @@ import PostCard from '../posts/PostCard.astro';
 import NotFound from '../NotFound.astro';
 import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
 import { listPosts, getPublicPost, type PublicPost } from '../../lib/posts';
+import { loadConfig } from '../../lib/admin/studio';
 
 interface Props { lang: Lang; id?: string }
 const { lang, id } = Astro.props;
@@ -19,6 +20,7 @@ if (id) {
   if (!single) Astro.response.status = 404;
 } else ({ posts, more } = await listPosts(lang, page));
 const base = localizePath('/posts', lang);
+const { ask18 } = await loadConfig(true);
 const title = single ? `${single.text.split('\n')[0].slice(0, 60) || t('posts.title')} · Murkas` : undefined;
 const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
 ---
@@ -29,7 +31,7 @@ const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
     single ? (
       <div class="posts">
         <a class="link-btn md-label-large posts__back" href={base}><Icon name="arrow_back" size={18} />{t('posts.all')}</a>
-        <PostCard post={single} lang={lang} single />
+        <PostCard post={single} lang={lang} single ask18={ask18} />
       </div>
     ) : (
       <>
@@ -40,7 +42,7 @@ const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
           </div>
         </header>
         <div class="posts">
-          {posts.map((p) => <PostCard post={p} lang={lang} />)}
+          {posts.map((p) => <PostCard post={p} lang={lang} ask18={ask18} />)}
           {!posts.length && <p class="empty md-body-large muted">{t('posts.empty')}</p>}
           {(page > 0 || more) && (
             <nav class="posts__pager">
@@ -56,10 +58,16 @@ const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
 )}
 
 <script>
-  // 18+: «Показать» снимает размытие у этого поста
+  // 18+: «Показать» снимает размытие у этого поста, «Мне есть 18» - у всех и запоминается
+  const unveilAll = () => document.querySelectorAll('[data-sensitive]').forEach((el) => el.classList.remove('is-sensitive'));
+  try { if (localStorage.getItem('adult') === '1' && document.querySelector('[data-adult]')) unveilAll(); } catch { /* ничего */ }
   document.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest('[data-reveal]');
-    b?.closest('[data-sensitive]')?.classList.remove('is-sensitive');
+    const el = e.target as HTMLElement;
+    el.closest('[data-reveal]')?.closest('[data-sensitive]')?.classList.remove('is-sensitive');
+    if (el.closest('[data-adult]')) {
+      try { localStorage.setItem('adult', '1'); } catch { /* приватный режим */ }
+      unveilAll();
+    }
   });
   // просмотр = пост пробыл на экране секунду; один раз на браузер
   const KEY = 'seenPosts';
@@ -113,6 +121,7 @@ const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
   .post__media.is-sensitive .post__img { filter: blur(28px) saturate(0.8); transform: scale(1.08); }
   .post__media.is-sensitive video { pointer-events: none; }
   .post__media.is-sensitive .post__veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; color: #fff; background: rgb(0 0 0 / 0.35); }
+  .post__adult { color: #fff; text-decoration: underline; background: none; border: 0; cursor: pointer; }
   .post__text { overflow-wrap: anywhere; }
   .post__text a { color: var(--md-primary); }
   .post__auto { display: inline-flex; align-items: center; gap: 6px; margin: -6px 0 0; }

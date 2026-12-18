@@ -296,6 +296,15 @@ details.adm-more[open] > summary { margin-bottom: 12px; }
   .adm-side.is-open { transform: none; }
   .adm-burger { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 20px; background: transparent; color: inherit; }
   .adm-main { padding: 16px 14px 48px; }
+  .adm-scrim { position: fixed; inset: 0; z-index: 19; background: rgb(0 0 0 / 0.32); }
+  .adm-scrim[hidden] { display: none; }
+  /* нижняя панель действий: одна строка, листается вбок */
+  .adm-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; bottom: 8px; padding: 8px; gap: 6px; border-radius: 16px; }
+  .adm-bar > * { flex-shrink: 0; }
+  .adm-bar .md-btn { height: 36px; padding: 0 14px; font-size: 13px; }
+  .adm-bar > .md-body-small { display: none; }
+  .st-target .adm-row { flex-wrap: wrap; }
+  .adm-head__actions .md-btn { height: 36px; padding: 0 14px; }
   .adm-cols { grid-template-columns: 1fr; }
   .adm-head { flex-wrap: wrap; }
 }
@@ -303,3 +312,7 @@ details.adm-more[open] > summary { margin-bottom: 12px; }
 .rot90 { transform: rotate(90deg); }
 .adm-tile__frame { display: block; overflow: hidden; border-radius: 12px; }
 .adm-tile__pick, .adm-tile__badges { z-index: 1; }
+.adm-new { padding: 0 4px 8px; }
+.adm-new .md-btn { width: 100%; height: 52px; justify-content: center; border-radius: 16px; }
+.adm-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: grid; place-items: center; background: var(--md-error); color: var(--md-on-error); }
+.adm-email { display: grid; gap: 2px; margin: 8px 4px 0; padding: 10px 12px; border-radius: 12px; background: var(--md-surface-container-high); overflow-wrap: anywhere; }

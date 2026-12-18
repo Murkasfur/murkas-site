@@ -101,6 +101,7 @@ export const profile = {
   /** null = ссылка скрыта, пока нет адреса */
   linkedin: null as null | { href: string; handle: string },
   upwork: null as null | { href: string; handle: L },
+  contra: null as null | { href: string; handle: string },
   fursona: 'https://murkas.net',
   rate: { from: 25, to: 35, currency: 'USD' },
   status: {
@@ -222,6 +223,8 @@ export const services = [
 /* ---------------- Work with me: фриланс и найм ---------------- */
 /** Карточка «Freelance» на главной */
 export const freelance = {
+  /** false - карточка Freelance скрыта (меняется в админке: Портфолио) */
+  open: true,
   text: {
     en: 'Design, frontend or the whole project - custom code, Webflow or WordPress. Clear estimate up front, 3 rounds of edits after the prototype.',
     ru: 'Дизайн, фронтенд или проект целиком - свой код, Webflow или WordPress. Понятная оценка до старта, 3 круга правок после прототипа.',
