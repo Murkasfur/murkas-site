@@ -1,155 +1,103 @@
 ---
-// Персонаж или образ: все поля одной формой. Пустое поле на сайте не показывается.
+// Образ (фурсьют) целиком: все поля и фото. Персонаж редактируется на /admin/characters?id=.
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../../components/admin/AdminLayout.astro';
+import CharFields from '../../../../components/admin/CharFields.astro';
 import Icon from '../../../../components/Icon.astro';
-import { handlePost, str, oneOf, done } from '../../../../lib/admin/kit';
-import { fieldsOf, tableOf, readFields, saveFields, fileSrc, HINT, type T } from '../../../../lib/admin/characters';
-import { LOOK_KINDS, splitLong } from '../../../../lib/characters-core';
+import { handlePost, str, done } from '../../../../lib/admin/kit';
+import { fieldsOf, readFields, saveFields, fileSrc } from '../../../../lib/admin/characters';
+import { LOOK_KINDS } from '../../../../lib/characters-core';
 
 export const prerender = false;
 
-const t = oneOf(Astro.params.t ?? null, ['char', 'look'] as const) as T | null;
+const t = Astro.params.t;
 const id = Astro.params.id ?? '';
-if (!t) return new Response('Not found', { status: 404 });
-const row = await env.DB.prepare(`SELECT * FROM ${tableOf(t)} WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+if (t === 'char') return Astro.redirect(`/admin/characters?id=${encodeURIComponent(id)}`, 302);
+if (t !== 'look') return new Response('Not found', { status: 404 });
+const row = await env.DB.prepare(`SELECT * FROM looks WHERE id = ?`).bind(id).first<Record<string, unknown>>();
 if (!row) return new Response('Not found', { status: 404 });
 
 const res = await handlePost(Astro, {
   async save(f) {
-    const r = await readFields(t, f, row);
+    const r = await readFields('look', f, row);
     if (typeof r === 'string') return { ok: false, text: r };
-    if (t === 'char') {
-      r.values.theme = oneOf(str(f, 'theme', 12), ['watermelon', 'redpanda'] as const) ?? 'watermelon';
-      r.values.visible = f.get('visible') === '1' ? '1' : '0';
-    } else {
-      r.values.kind = LOOK_KINDS.find((k) => k.key === str(f, 'kind', 12))?.key ?? 'other';
-      r.values.visible = f.get('visible') === '1' ? '1' : '0';
-    }
-    await saveFields(t, id, r);
+    r.values.kind = LOOK_KINDS.find((k) => k.key === str(f, 'kind', 12))?.key ?? 'other';
+    r.values.visible = f.get('visible') === '1' ? '1' : '0';
+    await saveFields('look', id, r);
     return 'Сохранило, на сайте в течение минуты';
   },
   async delete() {
-    if (t !== 'look') return { ok: false, text: 'Персонажа удалить нельзя, только скрыть' };
     await env.DB.prepare(`DELETE FROM looks WHERE id = ?`).bind(id).run();
-    return done(Astro, 'Образ удалён. Фото в галерее остались', '/admin/characters');
+    return done(Astro, 'Образ удалён. Фото в галерее остались', `/admin/characters?id=${row.character_id}`);
   },
 });
 if (res) return res;
 
 const val = (k: string) => (row[k] as string | null) ?? '';
-const link = (k: string) => {
-  const [name, url] = val(k).split('|').map((s) => s.trim());
-  return { name: name ?? '', url: url ?? '' };
-};
-const parent = t === 'look' ? await env.DB.prepare(`SELECT id, name_ru FROM characters WHERE id = ?`).bind(row.character_id).first<{ id: string; name_ru: string }>() : null;
-const publicUrl = t === 'char' ? `/characters/${id}` : `/fursuits/${id}`;
-const fields = fieldsOf(t);
-// длинные тексты старого формата (русский --- английский в одной колонке) раскладываем по полям
-const longPair = (k: string) => {
-  const ru = val(`${k}_ru`);
-  const en = val(`${k}_en`);
-  if (!en && /\n\s*-{3,}\s*\n/.test(ru)) return splitLong(ru);
-  return [ru, en];
-};
+const parent = await env.DB.prepare(`SELECT id, name_ru FROM characters WHERE id = ?`).bind(row.character_id).first<{ id: string; name_ru: string }>();
+const files = fieldsOf('look').filter((fd) => fd.type === 'file');
 ---
 
-<AdminLayout
-  title={`${t === 'char' ? '' : `${parent?.name_ru ?? ''} · `}${val('name_ru')}`}
-  active="characters"
-  subtitle={`murkas.net${publicUrl}${row.visible ? '' : ' · скрыт'}`}
->
-  <a slot="actions" class="md-btn md-btn--text" href="/admin/characters"><Icon name="arrow_back" size={18} />Все персонажи</a>
-  <a slot="actions" class="md-btn md-btn--outlined" href={publicUrl} target="_blank" rel="noopener"><Icon name="open_in_new" size={18} />На сайте</a>
+<AdminLayout title={val('name_ru')} active="characters" subtitle={`murkas.net/fursuits/${id}`} back={[`/admin/characters?id=${parent?.id ?? ''}`, parent?.name_ru ?? 'Персонажи']}>
+  <a slot="actions" class="md-btn md-btn--outlined" href={`/fursuits/${id}`} target="_blank" rel="noopener"><Icon name="open_in_new" size={18} />Открыть на сайте</a>
 
-  <form method="post" enctype="multipart/form-data" class="adm-form">
+  <form method="post" enctype="multipart/form-data" class="adm-split adm-split--wide">
     <input type="hidden" name="_action" value="save" />
-    <section class="adm-card">
-      <div class="adm-fields">
-        <label class="adm-switch">
-          <input type="checkbox" name="visible" value="1" checked={!!row.visible} />
-          <span class="adm-switch__track" />
-          <span class="md-label-large">Виден на сайте</span>
+    <section class="adm-card adm-form">
+      <h2>Тексты</h2>
+      <CharFields t="look" row={row} />
+    </section>
+
+    <aside class="adm-form" style="gap:16px">
+      <section class="adm-card">
+        <label class="adm-toggle">
+          <span>Виден на сайте<small>Скрытый образ видишь только ты</small></span>
+          <span class="adm-switch"><input type="checkbox" name="visible" value="1" checked={!!row.visible} /><span class="adm-switch__track" /></span>
         </label>
-        {
-          t === 'char' ? (
-            <label class="adm-field"><span>Цвет страницы</span>
-              <select name="theme">
-                <option value="watermelon" selected={row.theme === 'watermelon'}>Арбуз</option>
-                <option value="redpanda" selected={row.theme === 'redpanda'}>Красная панда</option>
-              </select>
-            </label>
-          ) : (
-            <label class="adm-field"><span>Вид образа</span>
-              <select name="kind">{LOOK_KINDS.map((k) => <option value={k.key} selected={row.kind === k.key}>{k.ru}</option>)}</select>
-            </label>
-          )
-        }
-      </div>
-    </section>
-
-    <section class="adm-card">
-      <h2 class="md-title-medium">Тексты</h2>
-      <div class="adm-fields" style="grid-template-columns:1fr">
-        {
-          fields.filter((fd) => fd.type !== 'file').map((fd) => {
-            if (fd.type === 'pair')
-              return (
-                <div class="adm-fields">
-                  <label class="adm-field"><span>{fd.label}</span><input class="adm-input" name={`${fd.key}_ru`} maxlength="300" value={val(`${fd.key}_ru`)} required={fd.key === 'name'} /></label>
-                  <label class="adm-field"><span>{fd.label} (EN)</span><input class="adm-input" name={`${fd.key}_en`} maxlength="300" value={val(`${fd.key}_en`)} placeholder="Если пусто - как по-русски" /></label>
-                </div>
-              );
-            if (fd.type === 'long') {
-              const [ru, en] = longPair(fd.key);
-              return (
-                <div class="adm-fields">
-                  <label class="adm-field"><span>{fd.label}</span><textarea name={`${fd.key}_ru`} rows="6">{ru}</textarea><small>Абзацы - через пустую строку</small></label>
-                  <label class="adm-field"><span>{fd.label} (EN)</span><textarea name={`${fd.key}_en`} rows="6">{en}</textarea></label>
-                </div>
-              );
-            }
-            if (fd.type === 'link')
-              return (
-                <div class="adm-fields">
-                  <label class="adm-field"><span>{fd.label}: имя</span><input class="adm-input" name={`${fd.key}_name`} maxlength="120" value={link(fd.key).name} /></label>
-                  <label class="adm-field"><span>Ссылка</span><input class="adm-input" name={`${fd.key}_url`} maxlength="500" value={link(fd.key).url} placeholder="https://" /></label>
-                </div>
-              );
-            return (
-              <label class="adm-field">
-                <span>{fd.label}</span>
-                <textarea name={fd.key} rows={Math.min(10, Math.max(3, val(fd.key).split('\n').length + 1))}>{val(fd.key)}</textarea>
-                <small>{HINT[fd.type]}</small>
-              </label>
-            );
-          })
-        }
-      </div>
-    </section>
-
-    <section class="adm-card">
-      <h2 class="md-title-medium">Картинки</h2>
-      <div class="adm-grid">
-        {
-          fields.filter((fd) => fd.type === 'file').map((fd) => (
+        <span class="adm-sub">Вид образа</span>
+        <div class="adm-chips">
+          {LOOK_KINDS.map((k) => <label class="adm-chip"><input type="radio" name="kind" value={k.key} checked={row.kind === k.key} />{k.ru}</label>)}
+        </div>
+      </section>
+      <section class="adm-card">
+        <h2>Фото</h2>
+        <div class="lk-files">
+          {files.map((fd) => (
             <div class="adm-tile">
-              {fileSrc(val(fd.key)) ? <img class="adm-tile__img" src={fileSrc(val(fd.key))!} alt="" /> : <div class="adm-tile__img" />}
-              <div class="adm-tile__meta adm-form">
-                <span class="md-title-small">{fd.label}</span>
-                <input type="file" name={fd.key} accept="image/*" />
-                {val(fd.key) && <label class="adm-check"><input type="checkbox" name={`${fd.key}_clear`} value="1" />Убрать</label>}
-              </div>
+              <label class="adm-tile__frame" title="Выбрать файл" style="cursor:pointer">
+                {fileSrc(val(fd.key)) ? <img class="adm-tile__img" src={fileSrc(val(fd.key))!} alt="" /> : <span class="adm-ph"><Icon name="add_photo" /></span>}
+                <input type="file" name={fd.key} accept="image/*" hidden />
+              </label>
+              <span class="adm-sub">{fd.label.replace(/^Фото: /, '')}</span>
+              {val(fd.key) && <label class="adm-check adm-sub"><input type="checkbox" name={`${fd.key}_clear`} value="1" />Убрать</label>}
             </div>
-          ))
-        }
+          ))}
+        </div>
+      </section>
+      <div class="adm-actions adm-actions--end">
+        <button class="md-btn md-btn--text" name="_action" value="delete" formnovalidate data-confirm="Удалить образ? Его тексты пропадут, фото в галерее останутся.">Удалить образ</button>
+        <button class="md-btn md-btn--filled">Сохранить</button>
       </div>
-    </section>
-
-    <div class="adm-bar">
-      <button class="md-btn md-btn--filled"><Icon name="check" size={18} />Сохранить всё</button>
-      <span class="md-body-small">Пустые поля на сайте не видны</span>
-      {t === 'look' && <button class="md-btn md-btn--text" name="_action" value="delete" formnovalidate data-confirm="Удалить образ? Его тексты пропадут, фото в галерее останутся." style="margin-left:auto">Удалить образ</button>}
-    </div>
+    </aside>
   </form>
 </AdminLayout>
+
+<style>
+  .lk-files { display: grid; gap: 12px; grid-template-columns: repeat(3, 1fr); }
+</style>
+
+<script>
+  // превью выбранной картинки сразу в плитке
+  document.querySelectorAll<HTMLInputElement>('.lk-files input[type=file]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const f = inp.files?.[0];
+      const frame = inp.closest('.adm-tile__frame');
+      if (!f || !frame) return;
+      frame.querySelector('img, .adm-ph')?.remove();
+      const img = document.createElement('img');
+      img.className = 'adm-tile__img';
+      img.src = URL.createObjectURL(f);
+      frame.prepend(img);
+    }),
+  );
+</script>

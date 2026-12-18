@@ -1,0 +1,63 @@
+---
+// Поля персонажа или образа (кроме картинок). skip - имена полей формы, которые
+// уже стоят на странице отдельно (их тут не рисуем, чтобы не было двух одинаковых).
+import { fieldsOf, HINT, type T } from '../../lib/admin/characters';
+import { splitLong } from '../../lib/characters-core';
+
+interface Props {
+  t: T;
+  row: Record<string, unknown>;
+  skip?: string[];
+}
+const { t, row, skip = [] } = Astro.props;
+const no = new Set(skip);
+const val = (k: string) => (row[k] as string | null) ?? '';
+const link = (k: string) => {
+  const [name, url] = val(k).split('|').map((s) => s.trim());
+  return { name: name ?? '', url: url ?? '' };
+};
+// длинные тексты старого формата (русский --- английский в одной колонке) раскладываем по полям
+const longPair = (k: string) => {
+  const ru = val(`${k}_ru`);
+  const en = val(`${k}_en`);
+  if (!en && /\n\s*-{3,}\s*\n/.test(ru)) return splitLong(ru);
+  return [ru, en];
+};
+---
+
+{
+  fieldsOf(t)
+    .filter((fd) => fd.type !== 'file')
+    .map((fd) => {
+      if (fd.type === 'pair')
+        return (
+          <div class="adm-fields">
+            {!no.has(`${fd.key}_ru`) && <label class="adm-field"><span>{fd.label} RU</span><input class="adm-input" name={`${fd.key}_ru`} maxlength="300" value={val(`${fd.key}_ru`)} required={fd.key === 'name'} /></label>}
+            {!no.has(`${fd.key}_en`) && <label class="adm-field"><span>{fd.label} EN</span><input class="adm-input" name={`${fd.key}_en`} maxlength="300" value={val(`${fd.key}_en`)} placeholder="Пусто = как по-русски" /></label>}
+          </div>
+        );
+      if (fd.type === 'long') {
+        const [ru, en] = longPair(fd.key);
+        return (
+          <div class="adm-fields">
+            <label class="adm-field"><span>{fd.label} RU</span><textarea name={`${fd.key}_ru`} rows="5">{ru}</textarea><small>Абзацы через пустую строку</small></label>
+            <label class="adm-field"><span>{fd.label} EN</span><textarea name={`${fd.key}_en`} rows="5">{en}</textarea></label>
+          </div>
+        );
+      }
+      if (fd.type === 'link')
+        return (
+          <div class="adm-fields">
+            {!no.has(`${fd.key}_name`) && <label class="adm-field"><span>{fd.label}</span><input class="adm-input" name={`${fd.key}_name`} maxlength="120" value={link(fd.key).name} /></label>}
+            {!no.has(`${fd.key}_url`) && <label class="adm-field"><span>{fd.label}: ссылка</span><input class="adm-input" name={`${fd.key}_url`} maxlength="500" value={link(fd.key).url} placeholder="https://" /></label>}
+          </div>
+        );
+      return (
+        <label class="adm-field">
+          <span>{fd.label}</span>
+          <textarea name={fd.key} rows={Math.min(10, Math.max(3, val(fd.key).split('\n').length + 1))}>{val(fd.key)}</textarea>
+          <small>{HINT[fd.type]}</small>
+        </label>
+      );
+    })
+}

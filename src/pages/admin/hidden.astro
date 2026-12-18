@@ -60,6 +60,13 @@ const res = await handlePost(Astro, {
     await saveWishes(items);
     return 'Порядок обновлён';
   },
+  async wishOrder(f) {
+    const ids = String(f.get('order') ?? '').split(',');
+    const items = await getWishes(true);
+    items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    await saveWishes(items);
+    return 'Порядок на ленте обновлён';
+  },
   async wishDel(_f, id) {
     const items = await getWishes(true);
     await saveWishes(items.filter((x) => x.id !== id));
@@ -85,6 +92,13 @@ const res = await handlePost(Astro, {
     }
     await saveCrew(crew);
     return `${m.name}: сохранено`;
+  },
+  async crewOrder(f) {
+    const ids = String(f.get('order') ?? '').split(',');
+    const crew = await getCrew(true);
+    crew.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    await saveCrew(crew);
+    return 'Порядок экипажа обновлён';
   },
   async crewDel(_f, id) {
     const crew = await getCrew(true);
@@ -120,8 +134,8 @@ const ikeaVisited = Object.values(ikeaMarks).filter((m) => m.s === 'v').length;
 const ikeaWant = Object.values(ikeaMarks).filter((m) => m.s === 'w').length;
 const cCount = (m: CountryMark) => Object.values(cMarks).filter((x) => x === m).length;
 const board = [
-  { key: 'ikea', no: 'MK001', code: 'IKA', title: 'Все ИКЕА мира', path: '/ikea', stat: `был в ${ikeaVisited}, хочу ${ikeaWant} · ${stores.length} магазинов` },
-  { key: 'countries', no: 'MK002', code: 'WLD', title: 'Где я был', path: '/countries', stat: `был ${cCount('v')}, жил ${cCount('l')}, хочу ${cCount('w')}` },
+  { key: 'ikea', no: 'MK001', code: 'IKA', title: 'Все ИКЕА мира', path: '/ikea', stat: `${stores.length} магазина • был в ${ikeaVisited}` },
+  { key: 'countries', no: 'MK002', code: 'WLD', title: 'Где я был', path: '/countries', stat: `${countries.filter((c) => c.s).length} страны • был в ${cCount('v') + cCount('l')}` },
   { key: 'wishlist', no: 'MK003', code: 'FTR', title: 'Хочу в будущем', path: '/wishlist', stat: `${wishes.length} чемоданов на ленте` },
   { key: 'crew', no: 'STAFF', code: 'CRW', title: 'Экипаж', path: '/crew', stat: `${crew.length} человек` },
 ];
@@ -137,14 +151,14 @@ const blankWish: WishItem = { id: 'new', code: '', title: '', desc: '', kind: 'p
 const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: '' };
 ---
 
-<AdminLayout title="Скрытые страницы" active="hidden" subtitle="Рейсы Murkas Air из Терминала М. Правятся здесь, ключ на самих страницах не нужен">
+<AdminLayout title="Скрытые страницы" active="hidden" subtitle="Рейсы Murkas Air из Терминала М. Правятся здесь, ключ на самих страницах больше не нужен.">
   <section class="hp">
     <nav class="hp-board">
-      <span class="hp-board__title md-label-large"><Icon name="flight" size={18} />ТЕРМИНАЛ М · ВЫЛЕТЫ</span>
+      <span class="hp-board__title"><Icon name="flight" size={22} />ТЕРМИНАЛ М • ВЫЛЕТЫ</span>
       {board.map((b) => (
         <a class:list={['hp-flight', { 'is-on': b.key === p }]} href={`?p=${b.key}`}>
           <span class="hp-flight__no"><b>{b.no}</b><span>{b.code}</span></span>
-          <span class="hp-flight__main"><span class="md-title-small">{b.title}</span><span class="md-body-small">{b.path} · {b.stat}</span></span>
+          <span class="hp-flight__main"><b>{b.title}</b><small>{b.path} • {b.stat}</small></span>
         </a>
       ))}
     </nav>
@@ -152,76 +166,86 @@ const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: 
     <div class="adm-card hp-panel">
       {p === 'wishlist' && (
         <>
-          <div class="adm-card__head">
-            <div><h2 class="md-title-medium">Хочу в будущем</h2><p class="md-body-small adm-muted">Порядок здесь = порядок на ленте. «Прибыло» уезжают в конец</p></div>
-            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/wishlist" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+          <div class="adm-card__head" style="align-items:flex-start">
+            <div><h2>Хочу в будущем</h2><p class="adm-sub">Чемоданы на ленте, порядок = порядок на сайте</p></div>
+            <a class="md-btn md-btn--filled" href="#new-wish" data-open="new-wish"><Icon name="add" />Новый чемодан</a>
           </div>
-          <div class="adm-list">
-            {[...wishes, blankWish].map((it, i) => (
-              <form method="post" class="hp-item">
-                {it.id !== 'new' ? (
-                  <div class="adm-row" style="border:0;padding:4px 0">
-                    <span class="hp-bag" style={`background:${it.color}`} />
-                    <span class="md-title-small hp-code">{it.code}</span>
-                    <span class="adm-row__main"><span class="md-body-large">{it.title}</span><span class="md-body-small adm-muted">{it.when} · {KIND_RU[it.kind]}</span></span>
-                    <span class:list={['adm-pill', { 'is-good': it.st === 'done', 'is-warn': it.st === 'work' }]}>{ST_RU[it.st]}</span>
-                    <button class="adm-iconbtn" name="_action" value={`wishMove:${it.id}|up`} disabled={i === 0} title="Выше"><Icon name="chevron_left" size={18} class="rot90" /></button>
-                    <button class="adm-iconbtn" name="_action" value={`wishMove:${it.id}|down`} disabled={i === wishes.length - 1} title="Ниже"><Icon name="chevron_right" size={18} class="rot90" /></button>
+          <form method="post" data-sort="wishOrder"><input type="hidden" name="_action" value="wishOrder" /><input type="hidden" name="order" /></form>
+          <div class="hp-list" data-sortlist="wishOrder">
+            {[...wishes, blankWish].map((it) => (
+              <details class:list={['hp-item', { 'is-new': it.id === 'new' }]} id={it.id === 'new' ? 'new-wish' : undefined} data-key={it.id === 'new' ? undefined : it.id}>
+                <summary class="hp-row">
+                  {it.id !== 'new' ? (
+                    <>
+                      <span class="adm-drag" data-drag title="Перетащи, чтобы поменять порядок"><Icon name="drag_indicator" size={20} /></span>
+                      <span class="hp-bag" style={`background:${it.color}`} />
+                      <b class="hp-code">{it.code}</b>
+                      <span class="adm-row__main"><span class="hp-title">{it.title}</span><small>{it.when}{it.kind === 'dream' ? ' • мечта' : ''}</small></span>
+                      <span class:list={['adm-pill is-white', { 'hp-st--on': it.st === 'work' || it.st === 'done' }]}>{ST_RU[it.st]}</span>
+                      <span class="adm-iconbtn"><Icon name="edit" size={22} /></span>
+                    </>
+                  ) : (
+                    <span class="adm-row__main"><span class="hp-title">Новый чемодан</span></span>
+                  )}
+                </summary>
+                <form method="post" class="adm-form hp-edit">
+                  <div class="adm-fields">
+                    <label class="adm-field"><span>Код (3 знака)</span><input class="adm-input" name="code" maxlength="3" required value={it.code} placeholder="YYZ" /></label>
+                    <label class="adm-field"><span>Когда</span><input class="adm-input" name="when" maxlength="20" value={it.when} placeholder="2027" /></label>
+                    <label class="adm-field"><span>When EN</span><input class="adm-input" name="whenEn" maxlength="20" value={it.whenEn ?? ''} /></label>
                   </div>
-                ) : null}
-                <details class="adm-more" open={it.id === 'new' && wishes.length === 0}>
-                  <summary>{it.id === 'new' ? '+ Новый чемодан' : 'Изменить'}</summary>
-                  <div class="adm-form">
-                    <div class="adm-fields">
-                      <label class="adm-field"><span>Код (3 знака)</span><input class="adm-input" name="code" maxlength="3" required value={it.code} placeholder="YYZ" /></label>
-                      <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="80" required value={it.title} /></label>
-                      <label class="adm-field"><span>Title (EN)</span><input class="adm-input" name="titleEn" maxlength="80" value={it.titleEn ?? ''} /></label>
-                      <label class="adm-field"><span>Когда</span><input class="adm-input" name="when" maxlength="20" value={it.when} placeholder="2027" /></label>
-                      <label class="adm-field"><span>When (EN)</span><input class="adm-input" name="whenEn" maxlength="20" value={it.whenEn ?? ''} /></label>
-                      <label class="adm-field"><span>Вид</span><select name="kind">{KINDS.map((k) => <option value={k} selected={it.kind === k}>{KIND_RU[k]}</option>)}</select></label>
-                      <label class="adm-field"><span>Статус</span><select name="st">{STATUSES.map((s) => <option value={s} selected={it.st === s}>{ST_RU[s]}</option>)}</select></label>
-                    </div>
-                    <div class="adm-fields">
-                      <label class="adm-field"><span>Описание</span><textarea name="desc" maxlength="400" rows="2">{it.desc}</textarea></label>
-                      <label class="adm-field"><span>Description (EN)</span><textarea name="descEn" maxlength="400" rows="2">{it.descEn ?? ''}</textarea></label>
-                    </div>
-                    <div class="adm-fields">
-                      <label class="adm-field"><span>Ссылка</span><input class="adm-input" name="link" maxlength="300" value={it.link ?? ''} placeholder="https://… или /ikea" /></label>
-                      <label class="adm-field"><span>Подпись ссылки</span><input class="adm-input" name="linkLabel" maxlength="24" value={it.linkLabel ?? ''} /></label>
-                    </div>
-                    <div class="hp-colors">
-                      {COLORS.map((c) => <label class="hp-color" style={`background:${c}`}><input type="radio" name="color" value={c} checked={it.color === c} /></label>)}
-                    </div>
-                    <div class="adm-actions">
-                      <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`wish:${it.id}`}>{it.id === 'new' ? 'Положить на ленту' : 'Сохранить'}</button>
-                      {it.id !== 'new' && <button class="md-btn md-btn--text md-btn--sm md-btn--danger" name="_action" value={`wishDel:${it.id}`} formnovalidate data-confirm={`Снять «${it.title}» с ленты?`}>Удалить</button>}
-                    </div>
+                  <div class="adm-fields adm-fields--2">
+                    <label class="adm-field"><span>Название RU</span><input class="adm-input" name="title" maxlength="80" required value={it.title} /></label>
+                    <label class="adm-field"><span>Название EN</span><input class="adm-input" name="titleEn" maxlength="80" value={it.titleEn ?? ''} /></label>
+                    <label class="adm-field"><span>Описание RU</span><textarea name="desc" maxlength="400" rows="2">{it.desc}</textarea></label>
+                    <label class="adm-field"><span>Описание EN</span><textarea name="descEn" maxlength="400" rows="2">{it.descEn ?? ''}</textarea></label>
+                    <label class="adm-field"><span>Ссылка</span><input class="adm-input" name="link" maxlength="300" value={it.link ?? ''} placeholder="https://… или /ikea" /></label>
+                    <label class="adm-field"><span>Подпись ссылки</span><input class="adm-input" name="linkLabel" maxlength="24" value={it.linkLabel ?? ''} /></label>
                   </div>
-                </details>
-              </form>
+                  <div class="adm-chips">
+                    {KINDS.map((k) => <label class="adm-chip"><input type="radio" name="kind" value={k} checked={it.kind === k} />{KIND_RU[k]}</label>)}
+                    <span style="width:12px" />
+                    {STATUSES.map((st) => <label class="adm-chip"><input type="radio" name="st" value={st} checked={it.st === st} />{ST_RU[st]}</label>)}
+                  </div>
+                  <div class="hp-colors">
+                    {COLORS.map((c) => <label class="hp-color" style={`background:${c}`}><input type="radio" name="color" value={c} checked={it.color === c} /></label>)}
+                  </div>
+                  <div class="adm-actions adm-actions--end">
+                    {it.id !== 'new' && <button class="md-btn md-btn--text" name="_action" value={`wishDel:${it.id}`} formnovalidate data-confirm={`Снять «${it.title}» с ленты?`}>Удалить</button>}
+                    <button class="md-btn md-btn--filled" name="_action" value={`wish:${it.id}`}>{it.id === 'new' ? 'Положить на ленту' : 'Сохранить'}</button>
+                  </div>
+                </form>
+              </details>
             ))}
           </div>
+          <p class="adm-sub">{wishes.length} из {MAX_ITEMS} мест на ленте • «Прибыло» на сайте уезжают в конец • <a href="/ru/wishlist" target="_blank" rel="noopener">открыть страницу</a></p>
         </>
       )}
 
       {p === 'crew' && (
         <>
-          <div class="adm-card__head">
-            <div><h2 class="md-title-medium">Экипаж</h2><p class="md-body-small adm-muted">Один человек на пост. Новый хозяин поста вытесняет прошлого в список</p></div>
-            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/crew" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+          <div class="adm-card__head" style="align-items:flex-start">
+            <div><h2>Экипаж</h2><p class="adm-sub">Один человек на пост. Новый хозяин поста вытесняет прошлого в список</p></div>
+            <a class="md-btn md-btn--filled" href="#new-crew" data-open="new-crew"><Icon name="add" />В экипаж</a>
           </div>
-          <div class="adm-list">
+          <form method="post" data-sort="crewOrder"><input type="hidden" name="_action" value="crewOrder" /><input type="hidden" name="order" /></form>
+          <div class="hp-list" data-sortlist="crewOrder">
             {[...crew, blankCrew].map((m) => (
-              <form method="post" enctype="multipart/form-data" class="hp-item">
-                {m.id !== 'new' ? (
-                  <div class="adm-row" style="border:0;padding:4px 0">
-                    <img class="adm-thumb" src={m.img} alt="" loading="lazy" />
-                    <span class="adm-row__main"><span class="md-body-large">{m.name}</span><span class="md-body-small adm-muted">{m.role}{m.city ? ` · ${m.city}` : ''}</span></span>
-                    <span class="adm-pill">{m.post ? `${m.post} · ${POSTS[m.post].ru}` : 'без поста'}</span>
-                  </div>
-                ) : null}
-                <details class="adm-more">
-                  <summary>{m.id === 'new' ? '+ Новый член экипажа' : 'Изменить'}</summary>
+              <details class:list={['hp-item', { 'is-new': m.id === 'new' }]} id={m.id === 'new' ? 'new-crew' : undefined} data-key={m.id === 'new' ? undefined : m.id}>
+                <summary class="hp-row">
+                  {m.id !== 'new' ? (
+                    <>
+                      <span class="adm-drag" data-drag title="Перетащи, чтобы поменять порядок"><Icon name="drag_indicator" size={20} /></span>
+                      <img class="adm-thumb" src={m.img} alt="" loading="lazy" style="width:44px;height:44px" />
+                      <span class="adm-row__main"><span class="hp-title">{m.name}</span><small>{m.role}{m.city ? ` • ${m.city}` : ''}</small></span>
+                      <span class="adm-pill is-white">{m.post ? `${m.post} • ${POSTS[m.post].ru}` : 'без поста'}</span>
+                      <span class="adm-iconbtn"><Icon name="edit" size={22} /></span>
+                    </>
+                  ) : (
+                    <span class="adm-row__main"><span class="hp-title">Новый член экипажа</span></span>
+                  )}
+                </summary>
+                <form method="post" enctype="multipart/form-data" class="hp-edit">
                   <div class="adm-form">
                     <div class="adm-fields">
                       <label class="adm-field"><span>Имя</span><input class="adm-input" name="name" maxlength="40" required value={m.name} /></label>
@@ -245,51 +269,52 @@ const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: 
                     <div class="adm-fields">
                       <label class="adm-field"><span>Ссылка на имени</span><input class="adm-input" name="link" maxlength="400" value={m.link ?? ''} placeholder="https://" /></label>
                       <label class="adm-field"><span>Картинка (адрес)</span><input class="adm-input" name="img" maxlength="400" value={m.img} placeholder="/img/crew/… или https://" /></label>
-                      <label class="adm-field"><span>Или загрузить</span><input type="file" name="photo" accept="image/*" /></label>
+                      <label class="adm-field"><span>Или загрузить</span><input class="adm-input" type="file" name="photo" accept="image/*" /></label>
                     </div>
-                    <label class="adm-check"><input type="checkbox" name="tall" value="1" checked={!!m.tall} />Высокий: вытянутая аватарка, ростомер и тряска страницы</label>
-                    <div class="adm-actions">
-                      <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`crew:${m.id}`}>{m.id === 'new' ? 'Добавить' : 'Сохранить'}</button>
-                      {m.id !== 'new' && <button class="md-btn md-btn--text md-btn--sm md-btn--danger" name="_action" value={`crewDel:${m.id}`} formnovalidate data-confirm={`Убрать ${m.name} из экипажа?`}>Удалить</button>}
+                    <label class="adm-toggle"><span>Высокий<small>Вытянутая аватарка, ростомер и тряска страницы</small></span><span class="adm-switch"><input type="checkbox" name="tall" value="1" checked={!!m.tall} /><span class="adm-switch__track" /></span></label>
+                    <div class="adm-actions adm-actions--end">
+                      {m.id !== 'new' && <button class="md-btn md-btn--text" name="_action" value={`crewDel:${m.id}`} formnovalidate data-confirm={`Убрать ${m.name} из экипажа?`}>Удалить</button>}
+                      <button class="md-btn md-btn--filled" name="_action" value={`crew:${m.id}`}>{m.id === 'new' ? 'Добавить' : 'Сохранить'}</button>
                     </div>
                   </div>
-                </details>
-              </form>
+                </form>
+              </details>
             ))}
           </div>
+          <p class="adm-sub"><a href="/ru/crew" target="_blank" rel="noopener">Открыть страницу экипажа</a></p>
         </>
       )}
 
       {p === 'ikea' && (
         <>
           <div class="adm-card__head">
-            <div><h2 class="md-title-medium">Все ИКЕА мира</h2><p class="md-body-small adm-muted">Был в {ikeaVisited} из {stores.length}, хочу в {ikeaWant}</p></div>
-            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/ikea" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+            <div><h2>Все ИКЕА мира</h2><p class="adm-sub">Был в {ikeaVisited} из {stores.length}, хочу в {ikeaWant}</p></div>
+            <a class="md-btn md-btn--outlined" href="/ru/ikea" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Страница</a>
           </div>
-          <form method="get" class="adm-form--inline">
+          <form method="get" class="adm-search">
             <input type="hidden" name="p" value="ikea" />
-            <input class="adm-input" type="search" name="q" value={q} placeholder="Город, страна (CA) или название" style="flex:1" />
-            <button class="md-btn md-btn--tonal md-btn--sm">Найти</button>
+            <Icon name="search" />
+            <label class="adm-field"><span>Поиск</span><input class="adm-input" type="search" name="q" value={q} placeholder="Город, страна (CA) или название" /></label>
           </form>
-          <form method="post" class="adm-list">
+          <form method="post" class="hp-list">
             {(q ? storeHits : markedStores).map((s) => {
               const m = ikeaMarks[s.id];
               return (
-                <div class="adm-row" style="flex-wrap:wrap">
+                <div class="hp-row hp-row--static">
                   <span class="adm-row__main">
-                    <span class="md-body-large">{s.cr ?? s.c} · {s.nr ?? s.n}{s.x ? ' (закрыт)' : ''}</span>
-                    <span class="md-body-small adm-muted">{countryName(s.cc)}{s.o ? ` · с ${s.o}` : ''}{s.t === 's' ? ' · маленький формат' : ''}</span>
+                    <span class="hp-title">{s.cr ?? s.c} • {s.nr ?? s.n}{s.x ? ' (закрыт)' : ''}</span>
+                    <small>{countryName(s.cc)}{s.o ? ` • с ${s.o}` : ''}{s.t === 's' ? ' • маленький формат' : ''}</small>
                   </span>
-                  {m && <span class:list={['adm-pill', m.s === 'v' ? 'is-good' : 'is-warn']}>{m.s === 'v' ? `был${m.d ? ` ${m.d}` : ''}` : 'хочу'}</span>}
-                  <input class="adm-input" type="date" name={`d_${s.id}`} value={m?.d ?? ''} style="width:auto;min-height:36px;padding:4px 8px" title="Дата визита" />
-                  <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`ikea:${s.id}|v`}>Был</button>
-                  <button class="md-btn md-btn--outlined md-btn--sm" name="_action" value={`ikea:${s.id}|w`}>Хочу</button>
+                  
+                  <input class="adm-input adm-input--sm" type="date" name={`d_${s.id}`} value={m?.d ?? ''} style="width:auto" title="Дата визита" />
+                  <button class:list={['adm-chip', { 'is-active': m?.s === 'v' }]} name="_action" value={`ikea:${s.id}|v`}>Был</button>
+                  <button class:list={['adm-chip', { 'is-active': m?.s === 'w' }]} name="_action" value={`ikea:${s.id}|w`}>Хочу</button>
                   {m && <button class="adm-iconbtn is-danger" name="_action" value={`ikea:${s.id}|x`} title="Снять отметку"><Icon name="close" size={18} /></button>}
                 </div>
               );
             })}
-            {q && !storeHits.length && <div class="adm-empty md-body-medium">Ничего не нашлось</div>}
-            {!q && !markedStores.length && <div class="adm-empty md-body-medium">Отметок пока нет. Найди магазин поиском</div>}
+            {q && !storeHits.length && <div class="adm-empty">Ничего не нашлось</div>}
+            {!q && !markedStores.length && <div class="adm-empty">Отметок пока нет. Найди магазин поиском</div>}
           </form>
         </>
       )}
@@ -297,25 +322,24 @@ const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: 
       {p === 'countries' && (
         <>
           <div class="adm-card__head">
-            <div><h2 class="md-title-medium">Где я был</h2><p class="md-body-small adm-muted">Был {cCount('v')}, жил {cCount('l')}, хочу {cCount('w')} · всего {countries.filter((c) => c.s).length} стран</p></div>
-            <a class="md-btn md-btn--outlined md-btn--sm" href="/ru/countries" target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />Страница</a>
+            <div><h2>Где я был</h2><p class="adm-sub">Был {cCount('v')}, жил {cCount('l')}, хочу {cCount('w')} • всего {countries.filter((c) => c.s).length} стран</p></div>
+            <a class="md-btn md-btn--outlined" href="/ru/countries" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Страница</a>
           </div>
-          <form method="get" class="adm-form--inline">
+          <form method="get" class="adm-search">
             <input type="hidden" name="p" value="countries" />
-            <input class="adm-input" type="search" name="q" value={q} placeholder="Страна по-русски или по-английски" style="flex:1" />
-            <button class="md-btn md-btn--tonal md-btn--sm">Найти</button>
+            <Icon name="search" />
+            <label class="adm-field"><span>Поиск</span><input class="adm-input" type="search" name="q" value={q} placeholder="Страна по-русски или по-английски" /></label>
           </form>
-          <form method="post" class="adm-list">
+          <form method="post" class="hp-list">
             {(q ? countryHits.map((c) => c.a) : markedCountries.map(([a]) => a)).map((a) => (
-              <div class="adm-row" style="flex-wrap:wrap">
-                <span class="adm-row__main"><span class="md-body-large">{countryName(a)}</span><span class="md-body-small adm-muted">{a}</span></span>
-                {cMarks[a] && <span class:list={['adm-pill', cMarks[a] === 'w' ? 'is-warn' : 'is-good']}>{MARK_RU[cMarks[a]]}</span>}
-                {(['v', 'l', 'w'] as const).map((m) => <button class:list={['md-btn md-btn--sm', cMarks[a] === m ? 'md-btn--filled' : 'md-btn--outlined']} name="_action" value={`country:${a}|${m}`}>{MARK_RU[m]}</button>)}
+              <div class="hp-row hp-row--static">
+                <span class="adm-row__main"><span class="hp-title">{countryName(a)}</span><small>{a}</small></span>
+                {(['v', 'l', 'w'] as const).map((m) => <button class:list={['adm-chip', { 'is-active': cMarks[a] === m }]} name="_action" value={`country:${a}|${m}`}>{MARK_RU[m]}</button>)}
                 {cMarks[a] && <button class="adm-iconbtn is-danger" name="_action" value={`country:${a}|x`} title="Снять"><Icon name="close" size={18} /></button>}
               </div>
             ))}
-            {q && !countryHits.length && <div class="adm-empty md-body-medium">Ничего не нашлось</div>}
-            {!q && !markedCountries.length && <div class="adm-empty md-body-medium">Отметок пока нет</div>}
+            {q && !countryHits.length && <div class="adm-empty">Ничего не нашлось</div>}
+            {!q && !markedCountries.length && <div class="adm-empty">Отметок пока нет</div>}
           </form>
         </>
       )}
@@ -323,26 +347,64 @@ const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: 
   </section>
 
   <style is:global>
-    .hp { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
-    .hp-board { display: grid; gap: 4px; padding: 16px 12px; border-radius: 24px; background: #2b2a28; color: #f4efe6; position: sticky; top: 16px; }
-    .hp-board__title { display: flex; gap: 8px; align-items: center; padding: 4px 12px 10px; letter-spacing: 0.04em; }
-    .hp-flight { display: flex; gap: 12px; padding: 10px 12px; border-radius: 14px; color: inherit; text-decoration: none; }
+    .hp { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 24px; align-items: start; }
+    .hp-board { display: grid; gap: 4px; padding: 20px 16px; border-radius: 24px; background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); position: sticky; top: 16px; }
+    .hp-board__title { display: flex; gap: 10px; align-items: center; padding: 0 0 8px; font: 500 14px/20px var(--font-plain); letter-spacing: 0.04em; }
+    .hp-flight { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; color: inherit; text-decoration: none; }
     .hp-flight:hover { background: rgb(255 255 255 / 0.06); }
-    .hp-flight.is-on { background: #c7f068; color: #1d2a00; }
-    .hp-flight__no { display: grid; font: 500 11px/1.3 var(--font-plain); min-width: 46px; }
-    .hp-flight__no span { font: 600 15px/1.2 var(--font-plain); }
+    .hp-flight.is-on { background: #c4f267; color: #141f00; }
+    .hp-flight__no { display: grid; font: 500 12px/16px var(--font-plain); min-width: 46px; }
+    .hp-flight__no span { font: 500 16px/22px var(--font-plain); }
     .hp-flight__main { display: grid; gap: 2px; }
-    .hp-flight__main .md-body-small { opacity: 0.8; }
-    .hp-panel { min-width: 0; }
-    .hp-item { border-top: 1px solid var(--md-outline-variant); padding: 6px 0 8px; display: grid; gap: 2px; }
-    .hp-item:first-child { border-top: 0; }
-    .hp-bag { width: 10px; height: 36px; border-radius: 5px; flex-shrink: 0; }
-    .hp-code { min-width: 40px; }
+    .hp-flight__main b { font: 500 14px/20px var(--font-plain); }
+    .hp-flight__main small { font: 400 12px/16px var(--font-plain); opacity: 0.85; }
+    .hp-panel { min-width: 0; gap: 16px; }
+    .hp-list { display: grid; gap: 12px; }
+    .hp-item { border-radius: 12px; background: var(--md-surface-container-high); }
+    .hp-item.is-new:not([open]) { display: none; }
+    .hp-item.is-new { background: var(--md-surface-container-lowest); border: 1px dashed var(--md-outline); }
+    .hp-item > summary { list-style: none; cursor: pointer; }
+    .hp-item > summary::-webkit-details-marker { display: none; }
+    .hp-row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 4px 12px 4px 16px; }
+    .hp-row--static { border-radius: 12px; background: var(--md-surface-container-high); flex-wrap: wrap; }
+    .hp-title { font: 400 14px/20px var(--font-plain); }
+    .hp-st--on { color: var(--md-secondary); }
+    .hp-edit { padding: 8px 16px 16px; display: grid; gap: 14px; --fld-bg: var(--md-surface-container-high); }
+    .hp-item .adm-input, .hp-item textarea, .hp-item select { background: var(--md-surface-container-high); }
+    .hp-item.is-new .hp-edit { --fld-bg: var(--md-surface-container-lowest); }
+    .hp-item.is-new .adm-input, .hp-item.is-new textarea { background: var(--md-surface-container-lowest); }
+    .hp-bag { width: 8px; height: 36px; border-radius: 4px; flex-shrink: 0; }
+    .hp-code { min-width: 44px; font: 500 14px/20px var(--font-plain); }
     .hp-colors { display: flex; gap: 6px; flex-wrap: wrap; }
     .hp-color { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid var(--md-outline-variant); display: grid; place-items: center; }
     .hp-color input { appearance: none; width: 10px; height: 10px; border-radius: 50%; margin: 0; }
     .hp-color input:checked { background: #fff; box-shadow: 0 0 0 2px #000; }
     @media (max-width: 1100px) { .hp { grid-template-columns: 1fr; } .hp-board { position: static; } }
-    @media (max-width: 600px) { .hp-item .adm-row { flex-wrap: wrap; } }
+    @media (max-width: 600px) { .hp-row { flex-wrap: wrap; } }
   </style>
+  <script>
+    import { sortable } from '../../lib/admin/sortable';
+    // перетаскивание = порядок на сайте, сохраняется сразу
+    document.querySelectorAll<HTMLElement>('[data-sortlist]').forEach((list) => {
+      const form = document.querySelector<HTMLFormElement>(`[data-sort="${list.dataset.sortlist}"]`);
+      if (!form) return;
+      sortable(list, (keys) => {
+        form.querySelector<HTMLInputElement>('[name=order]')!.value = keys.join(',');
+        form.requestSubmit();
+      });
+    });
+    // ручка не должна раскрывать строку
+    document.querySelectorAll('.hp-item [data-drag]').forEach((h) => h.addEventListener('click', (e) => e.preventDefault()));
+    // «Новый чемодан» / «В экипаж» раскрывают пустую карточку
+    document.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) =>
+      a.addEventListener('click', (e) => {
+        const d = document.getElementById(a.dataset.open!) as HTMLDetailsElement | null;
+        if (!d) return;
+        e.preventDefault();
+        d.open = true;
+        d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        d.querySelector<HTMLInputElement>('input:not([type=hidden])')?.focus();
+      }),
+    );
+  </script>
 </AdminLayout>

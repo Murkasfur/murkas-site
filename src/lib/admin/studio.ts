@@ -186,6 +186,14 @@ export async function moveMedia(postId: string, mediaId: string, dir: -1 | 1) {
   await env.DB.batch(ids.map((x, k) => env.DB.prepare(`UPDATE post_media SET position = ? WHERE id = ?`).bind(k, x)));
 }
 
+/** Порядок медиа целиком (перетаскивание в редакторе). Первое = обложка */
+export async function orderMedia(postId: string, ids: string[]) {
+  const { results } = await env.DB.prepare(`SELECT id FROM post_media WHERE post_id = ? ORDER BY position`).bind(postId).all<{ id: string }>();
+  const have = results.map((r) => r.id);
+  const next = [...ids.filter((x) => have.includes(x)), ...have.filter((x) => !ids.includes(x))];
+  await env.DB.batch(next.map((x, k) => env.DB.prepare(`UPDATE post_media SET position = ? WHERE id = ? AND post_id = ?`).bind(k, x, postId)));
+}
+
 // ---------- DeepSeek ----------
 
 export type Usage = { month: string; calls: number; input: number; output: number };
@@ -259,6 +267,25 @@ export async function shorten(cfg: StudioConfig, text: string, limit: number, la
     cfg.styleRules ? STYLE : '',
   ].filter(Boolean).join('\n\n');
   return deepseek(cfg, sys, text);
+}
+
+/** ИИ-помощник: переписать текст по просьбе («короче», «проще», свой комментарий) на том же языке */
+export const ASSIST: Record<string, string> = {
+  short: 'Сделай заметно короче, убери лишнее, смысл оставь.',
+  simple: 'Сделай проще: короткие фразы, понятные слова.',
+  warm: 'Сделай теплее и дружелюбнее, без сюсюканья.',
+  noemoji: 'Убери все эмодзи, текст не меняй.',
+  tiktok: 'Перепиши как подпись к TikTok: коротко, цепляющая первая строка, разговорно.',
+};
+export async function rewrite(cfg: StudioConfig, text: string, ask: string, lang: Lang) {
+  if (!text.trim()) throw new Error('Сначала напиши текст');
+  const sys = [
+    `Ты редактор постов фурри-блогера. Перепиши пост по просьбе автора${lang === 'en' ? ' (текст на английском, так и оставь)' : ''}.`,
+    'Хэштеги, ники, ссылки оставь как были. Верни только готовый текст, без пояснений и кавычек.',
+    cfg.styleRules ? STYLE : '',
+    cfg.glossary ? `Глоссарий:\n${cfg.glossary}` : '',
+  ].filter(Boolean).join('\n\n');
+  return deepseek(cfg, sys, `Просьба: ${ask}\n\nПост:\n${text}`);
 }
 
 /** Предложить теги: общие для поста, на английском и русском вперемешку как принято в фандоме */

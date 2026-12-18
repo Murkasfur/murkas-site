@@ -1,0 +1,78 @@
+---
+// Большой столбчатый график как в макете «Метрики»: зелёные столбики, последний темнее,
+// под столбиком точка, если в этот день выходил пост. Подсказка при наведении.
+import type { Bucket } from '../../lib/admin/metrics';
+
+interface Props {
+  buckets: Bucket[];
+  values: number[];
+  unit: string;
+  /** подпись к дню: «Пост «...» в Telegram» */
+  notes?: Record<string, string>;
+  height?: number;
+}
+const { buckets, values, unit, notes = {}, height = 150 } = Astro.props;
+const max = Math.max(1, ...values);
+const every = Math.max(1, Math.ceil(buckets.length / 6));
+const WD = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const title = (b: Bucket) => {
+  if (b.from !== b.to) return b.label;
+  const d = new Date(`${b.from}T00:00:00Z`);
+  return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}, ${WD[d.getUTCDay()]}`;
+};
+---
+
+<div class="bg" style={`--h:${height}px`} data-bigchart>
+  <div class="bg__bars">
+    {
+      buckets.map((b, i) => (
+        <span class="bg__col" data-t={title(b)} data-v={`${values[i].toLocaleString('ru-RU')} ${unit}`} data-n={notes[b.key] ?? ''}>
+          <i class:list={['bg__bar', { 'is-last': i === buckets.length - 1, 'is-zero': !values[i] }]} style={`height:${values[i] ? Math.max(3, (values[i] / max) * 100) : 1.5}%`} />
+          <b class:list={['bg__dot', { 'is-on': !!notes[b.key] }]} />
+        </span>
+      ))
+    }
+  </div>
+  <div class="bg__labels">
+    {buckets.map((b, i) => <span>{i % every === 0 ? b.label : ''}</span>)}
+  </div>
+  <div class="bg__tip" hidden><small data-tt></small><b data-tv></b><small data-tn></small></div>
+</div>
+
+<style>
+  .bg { position: relative; }
+  .bg__bars { display: flex; align-items: stretch; gap: 6px; height: calc(var(--h) + 18px); }
+  .bg__col { flex: 1; min-width: 2px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; cursor: default; }
+  .bg__bar { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--md-secondary-fixed-dim, #70dd7a); }
+  .bg__bar.is-last, .bg__col:hover .bg__bar { background: var(--md-secondary); }
+  .bg__bar.is-zero { background: var(--md-surface-container-high); }
+  .bg__dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .bg__dot.is-on { background: var(--md-secondary); }
+  .bg__col:has(.bg__dot) .bg__bar { max-height: calc(var(--h)); }
+  .bg__labels { display: flex; gap: 6px; margin-top: 6px; }
+  .bg__labels span { flex: 1; min-width: 2px; white-space: nowrap; overflow: visible; font: 500 11px/16px var(--font-plain); color: var(--md-on-surface); }
+  .bg__tip { position: absolute; z-index: 2; top: 0; display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); pointer-events: none; max-width: 220px; transform: translateX(-50%); }
+  .bg__tip small { font: 500 11px/16px var(--font-plain); opacity: 0.85; }
+  .bg__tip b { font: 600 12px/16px var(--font-plain); }
+  .bg__tip small:empty { display: none; }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-bigchart]').forEach((box) => {
+    const tip = box.querySelector<HTMLElement>('.bg__tip')!;
+    box.querySelectorAll<HTMLElement>('.bg__col').forEach((c) => {
+      c.addEventListener('mouseenter', () => {
+        tip.querySelector('[data-tt]')!.textContent = c.dataset.t ?? '';
+        tip.querySelector('[data-tv]')!.textContent = c.dataset.v ?? '';
+        tip.querySelector('[data-tn]')!.textContent = c.dataset.n ?? '';
+        tip.hidden = false;
+        const b = box.getBoundingClientRect();
+        const r = c.getBoundingClientRect();
+        const x = Math.min(Math.max(r.left - b.left + r.width / 2, 110), b.width - 110);
+        tip.style.left = `${x}px`;
+      });
+      c.addEventListener('mouseleave', () => (tip.hidden = true));
+    });
+  });
+</script>

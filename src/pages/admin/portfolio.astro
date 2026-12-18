@@ -111,92 +111,90 @@ const val = (k: 'linkedin' | 'upwork' | 'contra') => (live[k] === undefined ? (d
 const projects = [...data.projects].sort((a, b) => b.sort.localeCompare(a.sort));
 ---
 
-<AdminLayout title="Портфолио" active="portfolio" subtitle="Живые поля меняются здесь и видны на portfolio.murkas.net в течение минуты. Тексты и кейсы пока в коде">
-  <a slot="actions" class="md-btn md-btn--outlined" href="https://portfolio.murkas.net" target="_blank" rel="noopener"><Icon name="open_in_new" size={18} />Открыть портфолио</a>
+<AdminLayout title="Портфолио" active="portfolio" subtitle="Живые поля меняются здесь и сразу видны на portfolio.murkas.net. Проекты пока правятся в коде.">
+  <a slot="actions" class="md-btn md-btn--outlined" href="https://portfolio.murkas.net" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Открыть портфолио</a>
 
   <section class="adm-cols">
-    <div class="adm-form">
-      <form method="post" class="adm-card adm-form">
+    <div>
+      <form method="post" class="adm-card adm-form" data-autosave>
         <input type="hidden" name="_action" value="work" />
-        <h2 class="md-title-medium">Найм и фриланс</h2>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Открыт к найму</span><span class="md-body-small adm-muted">Карточка Hire me на главной портфолио</span></span>
-          <input type="checkbox" name="hiringOpen" value="1" checked={pf.hiring.open} />
-          <span class="adm-switch__track" />
+        <h2>Найм и фриланс</h2>
+        <label class="adm-toggle">
+          <span>Открыт к найму<small>Показывает карточку Hire me на главной портфолио</small></span>
+          <span class="adm-switch"><input type="checkbox" name="hiringOpen" value="1" checked={pf.hiring.open} /><span class="adm-switch__track" /></span>
         </label>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Беру фриланс</span><span class="md-body-small adm-muted">Карточка Freelance на главной</span></span>
-          <input type="checkbox" name="freelanceOpen" value="1" checked={pf.freelance.open} />
-          <span class="adm-switch__track" />
+        <label class="adm-toggle">
+          <span>Беру фриланс<small>Карточка Freelance и страница Pricing</small></span>
+          <span class="adm-switch"><input type="checkbox" name="freelanceOpen" value="1" checked={pf.freelance.open} /><span class="adm-switch__track" /></span>
         </label>
-        <div class="adm-fields">
-          <label class="adm-field"><span>Чип в шапке (EN)</span><input class="adm-input" name="statusEn" maxlength="80" value={status.en} /></label>
-          <label class="adm-field"><span>Чип в шапке (RU)</span><input class="adm-input" name="statusRu" maxlength="80" value={status.ru} /></label>
+        <label class="adm-field"><span>Чип в шапке</span><input class="adm-input" name="statusEn" maxlength="80" value={status.en} /></label>
+        <div class="adm-fields adm-fields--2">
           <label class="adm-field"><span>Ставка от, $</span><input class="adm-input" type="number" min="1" max="1000" name="rateFrom" value={pf.profile.rate.from} required /></label>
           <label class="adm-field"><span>Ставка до, $</span><input class="adm-input" type="number" min="1" max="1000" name="rateTo" value={pf.profile.rate.to} required /></label>
         </div>
-        <div class="adm-actions"><button class="md-btn md-btn--filled">Сохранить</button></div>
+        <details class="adm-more">
+          <summary>Чип по-русски</summary>
+          <label class="adm-field"><span>Чип в шапке RU</span><input class="adm-input" name="statusRu" maxlength="80" value={status.ru} /></label>
+        </details>
       </form>
 
-      <form method="post" class="adm-card adm-form">
+      <form method="post" class="adm-card">
         <div class="adm-card__head">
-          <h2 class="md-title-medium">Скидка на запуск −{data.pricing.launch.percent}%</h2>
+          <h2>Скидка на запуск</h2>
           <button class="adm-switch" name="_action" value="launch:toggle" style="border:0;background:none;padding:0" title={launchOn ? 'Выключить' : 'Включить'}>
             <input type="checkbox" checked={launchOn} tabindex="-1" />
             <span class="adm-switch__track" />
           </button>
         </div>
-        <p class="md-body-small adm-muted">Для первых клиентов, только на проекты. Нажми на место, чтобы отметить, сколько занято</p>
+        <p class="adm-sub">Для первых {spots === 3 ? 'трёх' : spots} клиентов, только на проекты, −{data.pricing.launch.percent}%. Нажми на место, чтобы отметить занятые.</p>
         <div class="pfa-spots">
           {Array.from({ length: spots }, (_, i) => (
             <button class:list={['pfa-spot', { 'is-taken': i < taken }]} name="_action" value={`launch:${i < taken ? i : i + 1}`} disabled={!launchOn}>
               {i < taken ? 'Занято' : 'Свободно'}
             </button>
           ))}
-          <button class="adm-iconbtn" name="_action" value="launch:add" title="Добавить место" disabled={spots >= 10}><Icon name="add" size={20} /></button>
-          <button class="adm-iconbtn" name="_action" value="launch:remove" title="Убрать место" disabled={spots <= 1}><Icon name="delete" size={18} /></button>
+          <button class="adm-iconbtn" name="_action" value="launch:add" title="Добавить место" disabled={spots >= 10}><Icon name="add" /></button>
+          {spots > 1 && <button class="adm-iconbtn" name="_action" value="launch:remove" title="Убрать место"><Icon name="close" size={20} /></button>}
         </div>
-        <p class="md-body-small adm-muted">{launchOn ? (spots - taken > 0 ? `На сайте: осталось ${spots - taken} из ${spots}` : 'Все места заняты, блок скидки скрыт') : 'Скидка выключена и скрыта'}</p>
+        <p class="adm-sub">{launchOn ? (spots - taken > 0 ? `На сайте: осталось ${spots - taken} из ${spots}` : 'Все места заняты, блок скидки скрыт') : 'Скидка выключена и скрыта'}</p>
       </form>
     </div>
 
-    <div class="adm-form">
+    <div>
       <div class="adm-card adm-form">
-        <h2 class="md-title-medium">Резюме и профили</h2>
-        <form method="post" enctype="multipart/form-data" class="adm-form">
-          <div class="adm-row" style="border:0;padding:0">
-            <span class="adm-thumb" style="display:grid;place-items:center;width:44px;height:44px"><Icon name="picture_as_pdf" /></span>
-            <span class="adm-row__main">
-              <span class="md-body-large">Резюме (PDF)</span>
-              <span class="md-body-small adm-muted">{live.cv && cvHead ? `Загружено · ${size(cvHead.size)} · ${cvHead.uploaded.toLocaleDateString('ru-RU')}` : 'Не загружено, кнопка CV скрыта'}</span>
-            </span>
-            {live.cv && <a class="md-btn md-btn--text md-btn--sm" href={live.cv} target="_blank" rel="noopener">Открыть</a>}
-          </div>
-          <div class="adm-actions">
-            <input type="file" name="cv" accept="application/pdf" />
-            <button class="md-btn md-btn--outlined md-btn--sm" name="_action" value="cv"><Icon name="upload" size={16} />{live.cv ? 'Заменить' : 'Загрузить'}</button>
-            {live.cv && <button class="md-btn md-btn--text md-btn--sm md-btn--danger" name="_action" value="cvClear" data-confirm="Убрать резюме с портфолио?">Убрать</button>}
-          </div>
+        <h2>Резюме и профили</h2>
+        <form method="post" enctype="multipart/form-data" class="pfa-cv">
+          <span class="adm-ico" style="width:44px;height:44px"><Icon name="article" /></span>
+          <span class="adm-row__main">
+            <span>Резюме (PDF)</span>
+            <small>{live.cv && cvHead ? `Загружено • ${size(cvHead.size)} • ${cvHead.uploaded.toLocaleDateString('ru-RU')}` : 'Не загружено, кнопка CV скрыта'}</small>
+          </span>
+          {live.cv && <a class="adm-iconbtn" href={live.cv} target="_blank" rel="noopener" title="Открыть"><Icon name="open_in_new" /></a>}
+          {live.cv && <button class="adm-iconbtn" name="_action" value="cvClear" data-confirm="Убрать резюме с портфолио?" title="Убрать"><Icon name="delete" /></button>}
+          <input type="hidden" name="_action" value="cv" />
+          <label class="md-btn md-btn--outlined adm-filebtn">
+            <Icon name="upload" size={20} />{live.cv ? 'Заменить' : 'Загрузить'}
+            <input type="file" name="cv" accept="application/pdf" data-autosubmit />
+          </label>
         </form>
-        <form method="post" class="adm-form">
+        <form method="post" class="adm-form" data-autosave>
           <input type="hidden" name="_action" value="links" />
-          <label class="adm-field"><span>LinkedIn</span><input class="adm-input" name="linkedin" value={val('linkedin')} placeholder="https://www.linkedin.com/in/…" /></label>
-          <label class="adm-field"><span>Upwork</span><input class="adm-input" name="upwork" value={val('upwork')} placeholder="https://www.upwork.com/freelancers/…" /></label>
-          <label class="adm-field"><span>Contra</span><input class="adm-input" name="contra" value={val('contra')} placeholder="https://contra.com/…" /></label>
-          <small class="md-body-small adm-muted">Пустое поле = кнопка не показывается</small>
-          <div class="adm-actions"><button class="md-btn md-btn--tonal">Сохранить профили</button></div>
+          <label class="adm-field"><span>LinkedIn</span><input class="adm-input" name="linkedin" value={val('linkedin')} placeholder="Ссылка на профиль" /></label>
+          <label class="adm-field"><span>Upwork</span><input class="adm-input" name="upwork" value={val('upwork')} placeholder="Ссылка на профиль" /></label>
+          <label class="adm-field"><span>Contra</span><input class="adm-input" name="contra" value={val('contra')} placeholder="Ссылка на профиль" /></label>
+          <small class="adm-sub">Пустое поле = кнопка не показывается</small>
         </form>
       </div>
 
       <form method="post" class="adm-card">
-        <div class="adm-card__head"><h2 class="md-title-medium">Проекты</h2><span class="adm-pill">тексты в portfolio.ts</span></div>
+        <div class="adm-card__head"><h2>Проекты</h2><span class="adm-pill">пока в коде • portfolio.ts</span></div>
         <div class="adm-list">
           {projects.map((p) => (
             <div class="adm-row">
-              <span class="adm-thumb" style="display:grid;place-items:center;width:44px;height:44px"><Icon name="work" /></span>
+              <span class="adm-ico" style="width:44px;height:44px"><Icon name="work" size={20} /></span>
               <span class="adm-row__main">
-                <span class="md-body-large">{p.title}{p.featured ? <span class="adm-pill" style="margin-left:6px">на главной</span> : null}</span>
-                <span class="md-body-small adm-muted">{tx(p.short, 'ru')}</span>
+                <span>{p.title}{p.featured ? <span class="adm-pill" style="margin-left:6px">на главной</span> : null}</span>
+                <small>{tx(p.short, 'ru')}</small>
               </span>
               <button class="adm-switch" name="_action" value={`project:${p.slug}`} style="border:0;background:none;padding:0" title={hidden.has(p.slug) ? 'Показать' : 'Скрыть'}>
                 <input type="checkbox" checked={!hidden.has(p.slug)} tabindex="-1" />
@@ -205,16 +203,22 @@ const projects = [...data.projects].sort((a, b) => b.sort.localeCompare(a.sort))
             </div>
           ))}
         </div>
-        <p class="md-body-small adm-muted">Скрытый проект пропадает из списков, а его страница отвечает 404</p>
+        <p class="adm-sub">Скрытый проект пропадает из списков, а его страница отвечает 404</p>
       </form>
     </div>
   </section>
 
   <style is:global>
     .pfa-spots { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .pfa-spot { flex: 1; min-width: 90px; height: 40px; border-radius: 10px; border: 0; cursor: pointer; font: 500 13px/1 var(--font-plain); background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
-    .pfa-spot.is-taken { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+    .pfa-spot { flex: 1; min-width: 90px; height: 44px; border-radius: 12px; border: 0; cursor: pointer; font: 500 13px/1 var(--font-plain); background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
+    .pfa-spot.is-taken { background: #c4f267; color: #141f00; }
     .pfa-spot:disabled { opacity: 0.5; cursor: default; }
+    .pfa-cv { display: flex; align-items: center; gap: 12px; }
+    .pfa-cv .adm-row__main > span { font: 400 14px/20px var(--font-plain); }
     button.adm-switch input { pointer-events: none; }
   </style>
+  <script>
+    document.querySelectorAll<HTMLFormElement>('[data-autosave]').forEach((f) => f.addEventListener('change', () => f.requestSubmit()));
+    document.querySelectorAll<HTMLInputElement>('[data-autosubmit]').forEach((i) => i.addEventListener('change', () => i.files?.length && i.form?.requestSubmit()));
+  </script>
 </AdminLayout>

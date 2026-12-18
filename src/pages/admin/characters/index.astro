@@ -1,46 +1,47 @@
 ---
-// Персонажи и их образы: список, порядок, видимость, новые.
+// Персонажи и фурсьюты, как в макете Figma: карточки персонажей слева,
+// справа выбранный персонаж (?id=) с главными полями и списком его образов.
+// Все остальные поля - под «Все поля». Образ целиком - /admin/characters/look/<id>.
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
+import CharFields from '../../../components/admin/CharFields.astro';
 import Icon from '../../../components/Icon.astro';
 import { handlePost, str, oneOf, done } from '../../../lib/admin/kit';
-import { fileSrc } from '../../../lib/admin/characters';
+import { fileSrc, readFields, saveFields } from '../../../lib/admin/characters';
 import { LOOK_KINDS, slugify, type CharacterRow, type LookRow } from '../../../lib/characters-core';
 
 export const prerender = false;
 
-const TABLE = { char: 'characters', look: 'looks' } as const;
+const plural = (n: number, a: string, b: string, c: string) => {
+  const x = n % 10, y = n % 100;
+  return x === 1 && y !== 11 ? a : x >= 2 && x <= 4 && (y < 12 || y > 14) ? b : c;
+};
 
-async function move(t: 'char' | 'look', id: string, dir: -1 | 1) {
-  const r = await env.DB.prepare(`SELECT * FROM ${TABLE[t]} WHERE id = ?`).bind(id).first<{ position: number; character_id?: string }>();
-  if (!r) return;
-  const scope = t === 'look' ? `WHERE character_id = ?` : '';
-  const args = t === 'look' ? [r.character_id] : [];
-  const { results } = await env.DB.prepare(`SELECT id FROM ${TABLE[t]} ${scope} ORDER BY position, name_ru`).bind(...args).all<{ id: string }>();
-  const ids = results.map((x) => x.id);
-  const i = ids.indexOf(id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  await env.DB.batch(ids.map((x, k) => env.DB.prepare(`UPDATE ${TABLE[t]} SET position = ? WHERE id = ?`).bind(k, x)));
+async function setOrder(table: 'characters' | 'looks', ids: string[]) {
+  if (ids.length) await env.DB.batch(ids.map((x, k) => env.DB.prepare(`UPDATE ${table} SET position = ? WHERE id = ?`).bind(k, x)));
 }
 
 const res = await handlePost(Astro, {
-  async visible(f) {
-    const t = oneOf(str(f, 't', 5), ['char', 'look'] as const);
-    if (!t) return { ok: false, text: '?' };
-    await env.DB.prepare(`UPDATE ${TABLE[t]} SET visible = 1 - visible, updated_at = datetime('now') WHERE id = ?`).bind(str(f, 'id', 80)).run();
-    return 'Видимость переключена';
+  async save(f) {
+    const id = str(f, 'id', 40) ?? '';
+    const row = await env.DB.prepare(`SELECT * FROM characters WHERE id = ?`).bind(id).first<Record<string, unknown>>();
+    if (!row) return { ok: false, text: 'Нет такого персонажа' };
+    const r = await readFields('char', f, row);
+    if (typeof r === 'string') return { ok: false, text: r };
+    r.values.theme = oneOf(str(f, 'theme', 12), ['watermelon', 'redpanda'] as const) ?? 'watermelon';
+    r.values.visible = f.get('visible') === '1' ? '1' : '0';
+    await saveFields('char', id, r);
+    // видимость образов и их порядок - тоже с этой формы
+    const { results: ls } = await env.DB.prepare(`SELECT id FROM looks WHERE character_id = ?`).bind(id).all<{ id: string }>();
+    const on = new Set(f.getAll('lookvis').map(String));
+    const order = String(f.get('lookorder') ?? '').split(',').filter((x) => ls.some((l) => l.id === x));
+    await env.DB.batch(ls.map((l) => env.DB.prepare(`UPDATE looks SET visible = ? WHERE id = ?`).bind(on.has(l.id) ? 1 : 0, l.id)));
+    await setOrder('looks', order);
+    return 'Сохранило, на сайте в течение минуты';
   },
-  async up(f) {
-    const t = oneOf(str(f, 't', 5), ['char', 'look'] as const);
-    if (t) await move(t, str(f, 'id', 80) ?? '', -1);
-    return 'Порядок обновлён';
-  },
-  async down(f) {
-    const t = oneOf(str(f, 't', 5), ['char', 'look'] as const);
-    if (t) await move(t, str(f, 'id', 80) ?? '', 1);
-    return 'Порядок обновлён';
+  async order(f) {
+    await setOrder('characters', String(f.get('order') ?? '').split(',').filter(Boolean).slice(0, 50));
+    return 'Порядок персонажей обновлён';
   },
   async newChar(f) {
     const ru = str(f, 'name_ru', 80);
@@ -51,12 +52,12 @@ const res = await handlePost(Astro, {
     if (await env.DB.prepare(`SELECT id FROM characters WHERE id = ?`).bind(id).first()) return { ok: false, text: `Адрес /characters/${id} уже занят` };
     const pos = (await env.DB.prepare(`SELECT coalesce(max(position), -1) + 1 AS p FROM characters`).first<number>('p')) ?? 0;
     await env.DB.prepare(`INSERT INTO characters (id, position, visible, name_ru, name_en) VALUES (?, ?, 0, ?, ?)`).bind(id, pos, ru, en && en !== ru ? en : null).run();
-    return done(Astro, 'Персонаж создан скрытым. Заполни и включи видимость', `/admin/characters/char/${id}`);
+    return { text: 'Персонаж создан скрытым. Заполни и включи «Виден на сайте»', to: `/admin/characters?id=${id}` };
   },
   async newLook(f) {
-    const cid = str(f, 'character', 40) ?? '';
-    const kind = LOOK_KINDS.find((k) => k.key === str(f, 'kind', 12));
-    if (!kind || !(await env.DB.prepare(`SELECT id FROM characters WHERE id = ?`).bind(cid).first())) return { ok: false, text: 'Не понял, для кого' };
+    const cid = str(f, 'id', 40) ?? '';
+    const kind = LOOK_KINDS.find((k) => k.key === str(f, 'kind', 12)) ?? LOOK_KINDS[0];
+    if (!(await env.DB.prepare(`SELECT id FROM characters WHERE id = ?`).bind(cid).first())) return { ok: false, text: 'Не понял, для кого' };
     let id = `${cid}-${kind.key}`;
     for (let i = 2; await env.DB.prepare(`SELECT id FROM looks WHERE id = ?`).bind(id).first(); i++) id = `${cid}-${kind.key}-${i}`;
     const pos = (await env.DB.prepare(`SELECT coalesce(max(position), -1) + 1 AS p FROM looks WHERE character_id = ?`).bind(cid).first<number>('p')) ?? 0;
@@ -66,74 +67,208 @@ const res = await handlePost(Astro, {
 });
 if (res) return res;
 
-const [chars, looks] = await env.DB.batch([
+const [chars, looks, evs, photos] = await env.DB.batch([
   env.DB.prepare(`SELECT * FROM characters ORDER BY position, name_ru`),
   env.DB.prepare(`SELECT * FROM looks ORDER BY position, name_ru`),
+  env.DB.prepare(`SELECT look_id, count(*) AS n FROM event_looks GROUP BY look_id`),
+  env.DB.prepare(`SELECT look_id, count(*) AS n FROM media WHERE status = 'published' AND look_id IS NOT NULL GROUP BY look_id`),
 ]);
+const evOf = new Map((evs.results as { look_id: string; n: number }[]).map((r) => [r.look_id, r.n]));
+const phOf = new Map((photos.results as { look_id: string; n: number }[]).map((r) => [r.look_id, r.n]));
 const list = (chars.results as CharacterRow[]).map((c) => ({ ...c, looks: (looks.results as LookRow[]).filter((l) => l.character_id === c.id) }));
+const isNew = Astro.url.searchParams.has('new');
+const sel = isNew ? null : list.find((c) => c.id === Astro.url.searchParams.get('id')) ?? list[0] ?? null;
+const row = sel as unknown as Record<string, unknown> | null;
+const val = (k: string) => ((row?.[k] as string | null) ?? '');
+const artist = val('hero_artist').split('|')[0]?.trim() ?? '';
+const lookSub = (l: LookRow) => {
+  const ev = evOf.get(l.id) ?? 0;
+  const ph = phOf.get(l.id) ?? 0;
+  return `${ev ? `${ev} ${plural(ev, 'ивент', 'ивента', 'ивентов')}` : 'без ивентов'} • ${ph ? `${ph} фото` : 'нет фото'}`;
+};
 ---
 
-<AdminLayout title="Персонажи" active="characters" subtitle="Персонажи и их образы (фурсьюты). Скрытые на сайте не видны">
-  {
-    list.map((c, ci) => (
-      <section class="adm-card">
-        <div class="adm-row">
-          {fileSrc(c.hero_file) ? <img class="adm-thumb" src={fileSrc(c.hero_file)!} alt="" /> : <span class="adm-thumb" />}
-          <a class="adm-row__main" href={`/admin/characters/char/${c.id}`} style="text-decoration:none">
-            <span class="md-title-medium">{c.name_ru}{c.name_en ? ` / ${c.name_en}` : ''}</span>
-            <span class="md-body-small adm-muted">/characters/{c.id} · {c.theme === 'redpanda' ? 'красная панда' : 'арбуз'}</span>
-          </a>
-          <form method="post" class="adm-row__side">
-            <input type="hidden" name="t" value="char" />
-            <input type="hidden" name="id" value={c.id} />
-            <span class:list={['adm-pill', c.visible ? 'is-good' : '']}>{c.visible ? 'Виден' : 'Скрыт'}</span>
-            <button class="adm-iconbtn" name="_action" value="visible" title={c.visible ? 'Скрыть' : 'Показать'}><Icon name={c.visible ? 'visibility' : 'visibility_off'} size={20} /></button>
-            <button class="adm-iconbtn" name="_action" value="up" disabled={ci === 0} title="Выше"><Icon name="chevron_left" size={20} class="rot90" /></button>
-            <button class="adm-iconbtn" name="_action" value="down" disabled={ci === list.length - 1} title="Ниже"><Icon name="chevron_right" size={20} class="rot90" /></button>
-            <a class="adm-iconbtn" href={`/admin/characters/char/${c.id}`} title="Редактировать"><Icon name="edit" size={20} /></a>
-          </form>
-        </div>
-        <div class="adm-list" style="padding-left:24px">
-          {c.looks.map((l, li) => (
-            <div class="adm-row">
-              {fileSrc(l.cover_file) ? <img class="adm-thumb" src={fileSrc(l.cover_file)!} alt="" /> : <span class="adm-thumb" />}
-              <a class="adm-row__main" href={`/admin/characters/look/${l.id}`} style="text-decoration:none">
-                <span class="md-body-large">{l.name_ru}</span>
-                <span class="md-body-small adm-muted">/fursuits/{l.id}{l.status_ru ? ` · ${l.status_ru}` : ''}</span>
-              </a>
-              <form method="post" class="adm-row__side">
-                <input type="hidden" name="t" value="look" />
-                <input type="hidden" name="id" value={l.id} />
-                <span class:list={['adm-pill', l.visible ? 'is-good' : '']}>{l.visible ? 'Виден' : 'Скрыт'}</span>
-                <button class="adm-iconbtn" name="_action" value="visible" title={l.visible ? 'Скрыть' : 'Показать'}><Icon name={l.visible ? 'visibility' : 'visibility_off'} size={20} /></button>
-                <button class="adm-iconbtn" name="_action" value="up" disabled={li === 0} title="Выше"><Icon name="chevron_left" size={20} class="rot90" /></button>
-                <button class="adm-iconbtn" name="_action" value="down" disabled={li === c.looks.length - 1} title="Ниже"><Icon name="chevron_right" size={20} class="rot90" /></button>
-                <a class="adm-iconbtn" href={`/admin/characters/look/${l.id}`} title="Редактировать"><Icon name="edit" size={20} /></a>
-              </form>
-            </div>
-          ))}
-          <form method="post" class="adm-row">
-            <input type="hidden" name="_action" value="newLook" />
-            <input type="hidden" name="character" value={c.id} />
-            <Icon name="add" />
-            <select name="kind" style="width:auto">{LOOK_KINDS.map((k) => <option value={k.key}>{k.ru}</option>)}</select>
-            <button class="md-btn md-btn--text md-btn--sm">Новый образ</button>
-          </form>
-        </div>
-      </section>
-    ))
-  }
+<AdminLayout title="Персонажи и фурсьюты" active="characters" subtitle="Персонажи, их образы и что видно на страницах «Персонажи» и «Фурсьюты».">
+  <a slot="actions" class="md-btn md-btn--outlined" href="/admin/characters?new"><Icon name="add" />Новый персонаж</a>
 
-  <section class="adm-card">
-    <div class="adm-card__head"><h2 class="md-title-medium">Новый персонаж</h2></div>
-    <form method="post" class="adm-form">
-      <input type="hidden" name="_action" value="newChar" />
-      <div class="adm-fields">
-        <label class="adm-field"><span>Имя</span><input class="adm-input" name="name_ru" required maxlength="80" /></label>
-        <label class="adm-field"><span>Name (EN)</span><input class="adm-input" name="name_en" maxlength="80" /></label>
-        <label class="adm-field"><span>Адрес</span><input class="adm-input" name="slug" maxlength="32" pattern="[a-z0-9-]*" placeholder="Из английского имени" /><small>murkas.net/characters/…</small></label>
-      </div>
-      <div class="adm-actions"><button class="md-btn md-btn--tonal"><Icon name="add" size={18} />Создать</button></div>
+  <div class="ch-layout">
+    <form method="post" class="ch-list" data-chars>
+      <input type="hidden" name="_action" value="order" />
+      <input type="hidden" name="order" />
+      {
+        list.map((c) => (
+          <a class:list={['adm-card ch-card', { 'is-selected': sel?.id === c.id }]} href={`/admin/characters?id=${c.id}`} data-key={c.id}>
+            {fileSrc(c.hero_file) ? (
+              <img class="ch-img" src={fileSrc(c.hero_file)!} alt="" />
+            ) : (
+              <span class="ch-img adm-ph--pink" style="display:grid;place-items:center">
+                <Icon name="pets" size={32} />
+              </span>
+            )}
+            <span class="ch-name">
+              <b>{c.name_ru}</b>
+              {!c.visible && <span class="adm-pill">Скрыт</span>}
+              <span class="adm-drag" data-drag title="Перетащи, чтобы поменять порядок" style="margin-left:auto">
+                <Icon name="drag_indicator" size={20} />
+              </span>
+            </span>
+            <span class="adm-sub">
+              {[c.species_ru, `${c.looks.length} ${plural(c.looks.length, 'образ', 'образа', 'образов')}`].filter(Boolean).join(' • ')}
+            </span>
+          </a>
+        ))
+      }
     </form>
-  </section>
+
+    {
+      isNew && (
+        <form method="post" class="adm-card adm-form">
+          <input type="hidden" name="_action" value="newChar" />
+          <h2>Новый персонаж</h2>
+          <div class="adm-fields">
+            <label class="adm-field"><span>Имя RU</span><input class="adm-input" name="name_ru" required maxlength="80" /></label>
+            <label class="adm-field"><span>Имя EN</span><input class="adm-input" name="name_en" maxlength="80" /></label>
+          </div>
+          <label class="adm-field"><span>Адрес</span><input class="adm-input" name="slug" maxlength="32" pattern="[a-z0-9-]*" placeholder="Из английского имени" /><small>murkas.net/characters/…</small></label>
+          <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled">Создать</button></div>
+        </form>
+      )
+    }
+
+    {
+      sel && (
+        <form method="post" enctype="multipart/form-data" class="adm-form" style="gap:16px">
+          <input type="hidden" name="id" value={sel.id} />
+          <input type="hidden" name="lookorder" value={sel.looks.map((l) => l.id).join(',')} data-lookorder />
+          <section class="adm-card" style="gap:16px">
+            <div class="adm-card__head">
+              <h2>{sel.name_ru}</h2>
+              <label class="adm-switch" style="gap:12px">
+                <span class="adm-sub" style="font-size:14px;color:var(--md-on-surface-variant)">Виден на сайте</span>
+                <input type="checkbox" name="visible" value="1" checked={!!sel.visible} />
+                <span class="adm-switch__track" />
+              </label>
+            </div>
+            <div class="adm-fields adm-fields--2">
+              <label class="adm-field"><span>Имя RU</span><input class="adm-input" name="name_ru" required maxlength="300" value={val('name_ru')} /></label>
+              <label class="adm-field"><span>Имя EN</span><input class="adm-input" name="name_en" maxlength="300" value={val('name_en')} /></label>
+              <label class="adm-field"><span>Вид</span><input class="adm-input" name="species_ru" maxlength="300" value={val('species_ru')} placeholder="не указан" /></label>
+              <label class="adm-field"><span>Местоимения</span><input class="adm-input" name="pronouns_ru" maxlength="300" value={val('pronouns_ru')} placeholder="не указаны" /></label>
+            </div>
+            <div class="ch-art">
+              <label class="adm-field" style="flex:1"><span>Автор реф-арта</span><input class="adm-input" name="hero_artist_name" maxlength="120" value={artist} placeholder="@ник художника" /></label>
+              <label class="md-btn md-btn--outlined adm-filebtn" title="Главный арт персонажа">
+                <Icon name="image" size={20} />
+                <span data-filename>{sel.hero_file ? 'Сменить арт' : 'Загрузить арт'}</span>
+                <input type="file" name="hero_file" accept="image/*" />
+              </label>
+            </div>
+            <details class="adm-more">
+              <summary>Все поля персонажа</summary>
+              <div class="adm-form">
+                <div class="ev-group">
+                  <span class="adm-sub">Цвет страницы</span>
+                  <div class="adm-chips">
+                    <label class="adm-chip"><input type="radio" name="theme" value="watermelon" checked={sel.theme !== 'redpanda'} />Арбуз</label>
+                    <label class="adm-chip"><input type="radio" name="theme" value="redpanda" checked={sel.theme === 'redpanda'} />Красная панда</label>
+                  </div>
+                </div>
+                <CharFields t="char" row={row!} skip={['name_ru', 'name_en', 'species_ru', 'pronouns_ru', 'hero_artist_name']} />
+                <div class="adm-fields">
+                  <label class="adm-field"><span>Реф для «Скачать реф»</span><input class="adm-input" type="file" name="ref_file" accept="image/*" />{sel.ref_file && <small><label class="adm-check"><input type="checkbox" name="ref_file_clear" value="1" />Убрать текущий</label></small>}</label>
+                </div>
+                {sel.hero_file && <label class="adm-check"><input type="checkbox" name="hero_file_clear" value="1" />Убрать главный арт</label>}
+                <a class="adm-link" href={`/characters/${sel.id}`} target="_blank" rel="noopener"><Icon name="open_in_new" size={18} />murkas.net/characters/{sel.id}</a>
+              </div>
+            </details>
+          </section>
+
+          <section class="adm-card">
+            <div class="adm-card__head">
+              <h2>Образы</h2>
+              <span class="ch-newlook">
+                <select name="kind" class="adm-chip" aria-label="Вид нового образа">
+                  {LOOK_KINDS.map((k) => <option value={k.key}>{k.ru}</option>)}
+                </select>
+                <button class="md-btn md-btn--text" name="_action" value="newLook" formnovalidate><Icon name="add" />Новый образ</button>
+              </span>
+            </div>
+            <div class="ch-looks" data-looks>
+              {sel.looks.map((l) => (
+                <div class="ch-look" data-key={l.id}>
+                  <span class="adm-drag" data-drag title="Перетащи, чтобы поменять порядок"><Icon name="drag_indicator" size={20} /></span>
+                  {fileSrc(l.cover_file) ? <img class="adm-thumb" src={fileSrc(l.cover_file)!} alt="" /> : <span class="adm-thumb" style="background:#fff"><Icon name="image" size={20} /></span>}
+                  <span class="adm-row__main">
+                    <b>{l.name_ru}</b>
+                    <small style="white-space:normal">{[l.subtitle_ru, l.status_ru].filter(Boolean).join(' • ') || LOOK_KINDS.find((k) => k.key === l.kind)?.ru}</small>
+                    <small class="ch-look__stat">{lookSub(l)}</small>
+                  </span>
+                  <label class="adm-switch" title="Виден на сайте">
+                    <input type="checkbox" name="lookvis" value={l.id} checked={!!l.visible} />
+                    <span class="adm-switch__track" />
+                  </label>
+                  <a class="adm-iconbtn" href={`/admin/characters/look/${l.id}`} title="Все поля образа"><Icon name="edit" size={22} /></a>
+                </div>
+              ))}
+              {!sel.looks.length && <div class="adm-empty">Образов пока нет</div>}
+            </div>
+          </section>
+
+          <div class="adm-actions adm-actions--end">
+            <a class="md-btn md-btn--text" href={`/characters/${sel.id}`} target="_blank" rel="noopener">Открыть на сайте</a>
+            <button class="md-btn md-btn--filled" name="_action" value="save">Сохранить</button>
+          </div>
+        </form>
+      )
+    }
+  </div>
 </AdminLayout>
+
+<style>
+  .ch-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .ch-list { display: grid; gap: 12px; }
+  .ch-card { gap: 8px; padding: 16px; }
+  .ch-card.is-selected { padding: 15px; }
+  .ch-img { display: block; width: 100%; aspect-ratio: 264 / 150; border-radius: 12px; object-fit: cover; }
+  .ch-name { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .ch-name b { font: 500 16px/24px var(--font-plain); }
+  .ch-art { display: flex; gap: 12px; align-items: center; }
+  .ch-art .md-btn { height: 40px; }
+  .ch-looks { display: grid; gap: 10px; }
+  .ch-look { display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 8px; border-radius: 12px; background: var(--md-surface-container-high); }
+  .ch-look .adm-thumb { width: 56px; height: 56px; }
+  .ch-look__stat { color: var(--md-secondary) !important; font-weight: 500 !important; }
+  .ch-newlook { display: flex; align-items: center; gap: 4px; }
+  .ch-newlook select { padding-right: 30px; }
+  .ch-newlook .md-btn { padding: 0 8px; }
+  .ev-group { display: grid; gap: 8px; }
+  @media (max-width: 980px) {
+    .ch-layout { grid-template-columns: 1fr; }
+    .ch-list { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+    .ch-art { flex-wrap: wrap; }
+  }
+</style>
+
+<script>
+  import { sortable } from '../../../lib/admin/sortable';
+  // порядок персонажей - сразу сохраняется
+  const chars = document.querySelector<HTMLFormElement>('[data-chars]');
+  if (chars)
+    sortable(chars, (keys) => {
+      chars.querySelector<HTMLInputElement>('[name=order]')!.value = keys.join(',');
+      chars.requestSubmit();
+    });
+  // порядок образов - вместе с «Сохранить»
+  const looks = document.querySelector<HTMLElement>('[data-looks]');
+  const lo = document.querySelector<HTMLInputElement>('[data-lookorder]');
+  if (looks && lo) sortable(looks, (keys) => (lo.value = keys.join(',')));
+  // ручка перетаскивания внутри ссылки-карточки не должна открывать карточку
+  document.querySelectorAll('.ch-card [data-drag]').forEach((h) => h.addEventListener('click', (e) => e.preventDefault()));
+  // имя выбранного файла на кнопке
+  document.querySelectorAll<HTMLInputElement>('.adm-filebtn input[type=file]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const t = inp.parentElement?.querySelector('[data-filename]');
+      if (t && inp.files?.[0]) t.textContent = inp.files[0].name.slice(0, 24);
+    }),
+  );
+</script>

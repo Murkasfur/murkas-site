@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers';
 import { isBot } from './posts';
 
-export type LinkRow = { id: string; target: string; title: string | null; post_id: string | null; platform: string | null; archived: number; clicks: number; created_at: string };
+export type LinkRow = { id: string; target: string; title: string | null; kind: string | null; post_id: string | null; platform: string | null; archived: number; clicks: number; created_at: string };
 
 export const LINK_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 

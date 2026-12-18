@@ -1,7 +1,8 @@
 ---
 import Icon from './Icon.astro';
 import { useTranslations, localizePath, type Lang, type UiKey } from '../i18n/ui';
-import { pages, type PageKey } from '../data/site';
+import { type PageKey } from '../data/site';
+import { defaultSettings, orderedPages } from '../lib/settings-core';
 
 interface Props {
   lang: Lang;
@@ -9,6 +10,7 @@ interface Props {
 }
 const { lang, active } = Astro.props;
 const t = useTranslations(lang);
+const pages = orderedPages(Astro.locals.settings ?? defaultSettings());
 // Иконки пунктов в меню-шторке на телефоне
 const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette', portfolio: 'work' } as const;
 ---

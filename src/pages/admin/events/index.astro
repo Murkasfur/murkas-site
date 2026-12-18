@@ -1,82 +1,270 @@
 ---
-// Ивенты: список с поиском и быстрой сменой статуса. Карточка - /admin/events/<id>.
+// Ивенты, как в макете Figma: фильтры-чипы, список по месяцам с плашкой даты,
+// справа карточка выбранного ивента (?id=) или нового (?new). В боте это /events.
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import Icon from '../../../components/Icon.astro';
-import { handlePost, str, oneOf, fmtDay, torontoToday } from '../../../lib/admin/kit';
-import { STATUS_TONE } from '../../../lib/admin/events';
-import { listEvents, updateEvent, STATUSES, kindLabel, type Status } from '../../../../bot/src/events';
+import { handlePost, str, oneOf, torontoToday } from '../../../lib/admin/kit';
+import { STATUS_TONE, draftFromForm } from '../../../lib/admin/events';
+import { listEvents, getEvent, insertEvent, updateEvent, deleteEvent, STATUSES, KINDS } from '../../../../bot/src/events';
 
 export const prerender = false;
 
+async function saveLooks(eventId: string, f: FormData) {
+  const want = f.getAll('looks').map(String);
+  await env.DB.prepare(`DELETE FROM event_looks WHERE event_id = ?`).bind(eventId).run();
+  if (want.length)
+    await env.DB.batch(want.slice(0, 20).map((l) => env.DB.prepare(`INSERT OR IGNORE INTO event_looks (event_id, look_id) SELECT ?, id FROM looks WHERE id = ?`).bind(eventId, l)));
+}
+
+const back = (id?: string) => {
+  const u = new URL(Astro.url);
+  u.searchParams.delete('new');
+  if (id) u.searchParams.set('id', id);
+  else u.searchParams.delete('id');
+  return u.pathname + u.search;
+};
+
 const res = await handlePost(Astro, {
-  async status(f) {
+  async save(f) {
+    const d = draftFromForm(f);
+    if (typeof d === 'string') return { ok: false, text: d };
     const id = str(f, 'id', 80);
-    const st = oneOf(str(f, 'status', 10), STATUSES.map((s) => s.key)) as Status | null;
-    if (!id || !st) return { ok: false, text: 'Не понял статус' };
-    await updateEvent(env.DB, id, { status: st });
-    return 'Статус обновлён';
+    if (!id) {
+      const newId = await insertEvent(env.DB, d);
+      await saveLooks(newId, f);
+      return { text: 'Ивент добавлен, на сайте в течение минуты', to: back(newId) };
+    }
+    await updateEvent(env.DB, id, d);
+    await saveLooks(id, f);
+    return 'Сохранило';
+  },
+  async delete(f) {
+    const id = str(f, 'id', 80);
+    if (id) await deleteEvent(env.DB, id);
+    return { text: 'Ивент удалён', to: back() };
   },
 });
 if (res) return res;
 
 const today = torontoToday();
-const tab = oneOf(Astro.url.searchParams.get('tab'), ['upcoming', 'past', 'all'] as const) ?? 'upcoming';
-const q = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase();
+const sp = Astro.url.searchParams;
+const tab = oneOf(sp.get('tab'), ['upcoming', 'past', 'all'] as const) ?? 'upcoming';
+const kind = oneOf(sp.get('kind'), KINDS.map((k) => k.key));
 const all = await listEvents(env.DB);
-const endOf = (e: (typeof all)[number]) => e.end_date ?? e.start_date ?? e.sort_key ?? '9999';
+type Ev = (typeof all)[number];
+const endOf = (e: Ev) => e.end_date ?? e.start_date ?? e.sort_key ?? '9999';
+const startOf = (e: Ev) => e.start_date ?? e.sort_key ?? '9999';
 let list = all.filter((e) => (tab === 'all' ? true : tab === 'past' ? endOf(e) < today : endOf(e) >= today));
+if (kind) list = list.filter((e) => e.kind === kind);
 if (tab === 'past') list = list.reverse();
-if (q) list = list.filter((e) => [e.title_ru, e.title_en, e.city_ru, e.city_en, e.venue_ru].some((x) => x?.toLowerCase().includes(q)));
-const { results: lookCounts } = await env.DB.prepare(`SELECT event_id, count(*) AS n FROM event_looks GROUP BY event_id`).all<{ event_id: string; n: number }>();
-const looksOf = new Map(lookCounts.map((r) => [r.event_id, r.n]));
-const counts = { upcoming: all.filter((e) => endOf(e) >= today).length, past: all.filter((e) => endOf(e) < today).length, all: all.length };
-const when = (e: (typeof all)[number]) =>
-  e.start_date
-    ? `${fmtDay(e.start_date)}${e.end_date ? ` - ${fmtDay(e.end_date)}` : ''}${e.start_time ? `, ${e.start_time}-${e.end_time}` : ''}`
-    : `≈ ${e.approx_ru ?? '?'}`;
+const counts = { upcoming: all.filter((e) => endOf(e) >= today).length, past: all.filter((e) => endOf(e) < today).length };
+
+const isNew = sp.has('new');
+const sel: Ev | null = isNew ? null : ((sp.get('id') && (await getEvent(env.DB, sp.get('id')!))) as Ev | null) ?? list[0] ?? null;
+
+const MON = ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'];
+const MONTH = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const group = (e: Ev) => (e.start_date ? `${MONTH[+e.start_date.slice(5, 7) - 1]} ${e.start_date.slice(0, 4)}` : cap(e.approx_ru ?? e.sort_key?.slice(0, 7) ?? 'Когда-нибудь'));
+const badge = (e: Ev): [string, string] => {
+  if (!e.start_date) {
+    const a = (e.approx_ru ?? '').replace(/\s*\d{4}$/, '');
+    return ['TBA', (a || MON[+(e.sort_key ?? '2000-01').slice(5, 7) - 1]).toUpperCase().slice(0, 8)];
+  }
+  const d1 = +e.start_date.slice(8, 10);
+  const d2 = e.end_date ? +e.end_date.slice(8, 10) : null;
+  const sameMonth = !e.end_date || e.end_date.slice(0, 7) === e.start_date.slice(0, 7);
+  return [d2 && sameMonth ? `${d1}-${d2}` : String(d1), `${MON[+e.start_date.slice(5, 7) - 1]} ${e.start_date.slice(0, 4)}`];
+};
+const kindRu = (k: string | null) => KINDS.find((x) => x.key === k)?.ru;
+const sub = (e: Ev) => [e.city_ru, kindRu(e.kind), e.venue_ru ?? (e.start_date ? null : 'дата уточняется')].filter(Boolean).join(' • ');
+const groups: [string, Ev[]][] = [];
+for (const e of list) {
+  const g = group(e);
+  const last = groups[groups.length - 1];
+  if (last && last[0] === g) last[1].push(e);
+  else groups.push([g, [e]]);
+}
+
+// панель справа
+const { results: looks } = await env.DB.prepare(
+  `SELECT l.id, l.name_ru, c.name_ru AS char FROM looks l JOIN characters c ON c.id = l.character_id ORDER BY c.position, l.position`,
+).all<{ id: string; name_ru: string; char: string }>();
+const onSet = new Set(
+  sel ? (await env.DB.prepare(`SELECT look_id FROM event_looks WHERE event_id = ?`).bind(sel.id).all<{ look_id: string }>()).results.map((r) => r.look_id) : [],
+);
+const show = sel || isNew;
+const approx = !!sel && !sel.start_date;
+const ddmmyyyy = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
+const datesVal = sel?.start_date
+  ? `${ddmmyyyy(sel.start_date)}${sel.end_date ? ` - ${ddmmyyyy(sel.end_date)}` : ''}${sel.start_time ? ` ${sel.start_time}-${sel.end_time}` : ''}`
+  : '';
+const inDays = (() => {
+  const s = sel ? startOf(sel) : null;
+  if (!s || s === '9999') return '';
+  const n = Math.round((Date.parse(s) - Date.parse(today)) / 864e5);
+  if (sel && endOf(sel) < today) return 'прошёл';
+  return n <= 0 ? 'идёт сейчас' : n === 1 ? 'завтра' : `через ${n} дн.`;
+})();
+const past = !!sel && endOf(sel) < today;
+const statusChoices = STATUSES.filter((s) => (past ? ['went', 'missed'].includes(s.key) || s.key === sel?.status : !['went', 'missed'].includes(s.key)));
+const v = (k: keyof Ev) => ((sel?.[k] as string | null) ?? '');
+const link = (p: Record<string, string | null>) => {
+  const u = new URLSearchParams(sp);
+  u.delete('id');
+  u.delete('new');
+  for (const [k, val] of Object.entries(p)) val == null ? u.delete(k) : u.set(k, val);
+  return `?${u}`;
+};
 ---
 
-<AdminLayout title="Ивенты" active="events" subtitle="Коны, миты и локальные встречи">
-  <a slot="actions" class="md-btn md-btn--filled" href="/admin/events/new"><Icon name="add" size={18} />Новый ивент</a>
+<AdminLayout title="Ивенты" active="events" subtitle="Коны, миты и локальные встречи. Всё отсюда сразу видно на странице «Ивенты».">
+  <a slot="actions" class="md-btn md-btn--filled" href={link({ new: '' })}><Icon name="add" />Добавить ивент</a>
 
-  <div class="adm-head__actions" style="margin:0;justify-content:space-between;width:100%">
-    <nav class="adm-tabs">
-      <a class:list={['adm-tab', { 'is-active': tab === 'upcoming' }]} href="?tab=upcoming">Впереди · {counts.upcoming}</a>
-      <a class:list={['adm-tab', { 'is-active': tab === 'past' }]} href="?tab=past">Прошли · {counts.past}</a>
-      <a class:list={['adm-tab', { 'is-active': tab === 'all' }]} href="?tab=all">Все · {counts.all}</a>
-    </nav>
-    <form class="adm-form--inline" method="get">
-      <input type="hidden" name="tab" value={tab} />
-      <input class="adm-input" type="search" name="q" value={q} placeholder="Поиск по названию и городу" style="min-width:260px" />
-    </form>
-  </div>
+  <nav class="adm-tabs">
+    <a class:list={['adm-tab', { 'is-active': tab === 'upcoming' }]} href={link({ tab: null })}>Предстоящие • {counts.upcoming}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'past' }]} href={link({ tab: 'past' })}>Прошедшие • {counts.past}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'all' }]} href={link({ tab: 'all' })}>Все</a>
+    {KINDS.map((k) => <a class:list={['adm-tab', { 'is-active': kind === k.key }]} href={link({ kind: kind === k.key ? null : k.key })}>{k.ru}</a>)}
+  </nav>
 
-  <section class="adm-card">
-    <div class="adm-list">
+  <div class="adm-split">
+    <div class="adm-rows">
       {
-        list.map((e) => (
-          <div class="adm-row">
-            <a class="adm-row__main" href={`/admin/events/${e.id}`} style="text-decoration:none">
-              <span class="md-body-large">{e.title_ru}</span>
-              <span class="md-body-small adm-muted">
-                {when(e)} · {e.city_ru}{e.venue_ru ? `, ${e.venue_ru}` : ''} · {kindLabel(e.kind).replace(/^\S+\s/, '')}
-                {looksOf.get(e.id) ? ` · образов: ${looksOf.get(e.id)}` : ''}
-              </span>
-            </a>
-            <form method="post" class="adm-row__side">
-              <input type="hidden" name="_action" value="status" />
-              <input type="hidden" name="id" value={e.id} />
-              <span class:list={['adm-pill', STATUS_TONE[e.status]]}>{STATUSES.find((s) => s.key === e.status)?.ru}</span>
-              <select name="status" onchange="this.form.requestSubmit()" aria-label="Статус" style="width:auto;min-height:36px">
-                {STATUSES.map((s) => <option value={s.key} selected={s.key === e.status}>{s.ru}</option>)}
-              </select>
-              <a class="adm-iconbtn" href={`/admin/events/${e.id}`} title="Открыть"><Icon name="edit" size={20} /></a>
-            </form>
-          </div>
+        groups.map(([g, evs]) => (
+          <>
+            <h3 class="adm-group-title">{g}</h3>
+            {evs.map((e) => (
+              <a class:list={['adm-item', { 'is-selected': sel?.id === e.id }]} href={link({ id: e.id })} style="min-height:72px;padding-left:10px">
+                <span class="ev-badge">
+                  <b>{badge(e)[0]}</b>
+                  <small>{badge(e)[1]}</small>
+                </span>
+                <span class="adm-row__main">
+                  <b>{e.title_ru}</b>
+                  <small>{sub(e)}</small>
+                </span>
+                <span class:list={['adm-pill', STATUS_TONE[e.status]]}>{STATUSES.find((s) => s.key === e.status)?.ru}</span>
+              </a>
+            ))}
+          </>
         ))
       }
-      {!list.length && <div class="adm-empty md-body-medium">{q ? 'Ничего не нашлось' : 'Пусто'}</div>}
+      {!list.length && <div class="adm-card adm-empty">Здесь пусто</div>}
     </div>
-  </section>
+
+    {
+      show && (
+        <aside class="adm-card">
+          <form method="post" class="adm-form">
+            <input type="hidden" name="id" value={sel?.id ?? ''} />
+            <div class="adm-card__head">
+              <h2>{sel ? sel.title_ru : 'Новый ивент'}</h2>
+              {inDays && <span class="adm-sub">{inDays}</span>}
+            </div>
+            <label class="adm-field"><span>Название</span><input class="adm-input" name="title_ru" required maxlength="120" value={v('title_ru')} /></label>
+            <label class="adm-field"><span>Город</span><input class="adm-input" name="city_ru" required maxlength="120" value={v('city_ru')} /></label>
+            <label class="adm-field"><span>Место</span><input class="adm-input" name="venue_ru" maxlength="160" value={v('venue_ru')} placeholder="Необязательно" /></label>
+            <label class="adm-field" data-show="exact">
+              <span>Даты</span>
+              <input class="adm-input" name="dates" maxlength="60" value={datesVal} placeholder="13.02.2027 - 15.02.2027" />
+              <small>Один день можно со временем: 20.12.2026 19:00-22:00</small>
+            </label>
+            <div class="adm-fields" data-show="approx">
+              <label class="adm-field"><span>Примерно когда</span><input class="adm-input" type="month" name="month" value={v('sort_key').slice(0, 7)} /></label>
+              <label class="adm-field"><span>Подпись</span><input class="adm-input" name="approx_ru" maxlength="60" value={v('approx_ru')} placeholder="лето 2027" /></label>
+            </div>
+            <label class="adm-field"><span>Ссылка</span><input class="adm-input" name="url" maxlength="500" value={v('url')} placeholder="https://" /></label>
+            <label class="adm-toggle">
+              <span>Дата уточняется (TBA)</span>
+              <span class="adm-switch">
+                <input type="checkbox" name="mode" value="approx" checked={approx} data-tba />
+                <span class="adm-switch__track" />
+              </span>
+            </label>
+            <div class="ev-group">
+              <span class="adm-sub">Тип</span>
+              <div class="adm-chips">
+                {KINDS.map((k) => (
+                  <label class="adm-chip">
+                    <input type="radio" name="kind" value={k.key} checked={sel?.kind === k.key} />
+                    {k.ru}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div class="ev-group">
+              <span class="adm-sub">{past ? 'Как прошло' : 'Как я буду'}</span>
+              <div class="adm-chips">
+                {statusChoices.map((s) => (
+                  <label class="adm-chip">
+                    <input type="radio" name="status" value={s.key} checked={(sel?.status ?? 'full') === s.key} />
+                    {cap(s.ru.replace(/^Буду /, ''))}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div class="ev-group">
+              <span class="adm-sub">Образы на ивенте</span>
+              <div class="adm-chips">
+                {looks.map((l) => (
+                  <label class="adm-chip">
+                    <input type="checkbox" name="looks" value={l.id} checked={onSet.has(l.id)} />
+                    {l.char} • {l.name_ru}
+                  </label>
+                ))}
+                {!looks.length && <span class="adm-sub">Образов пока нет</span>}
+              </div>
+            </div>
+            <details class="adm-more">
+              <summary>Английские названия</summary>
+              <div class="adm-form">
+                <label class="adm-field"><span>Title EN</span><input class="adm-input" name="title_en" maxlength="120" value={v('title_en')} placeholder="Пусто = как по-русски" /></label>
+                <label class="adm-field"><span>City EN</span><input class="adm-input" name="city_en" maxlength="120" value={v('city_en')} /></label>
+                <label class="adm-field"><span>Venue EN</span><input class="adm-input" name="venue_en" maxlength="160" value={v('venue_en')} /></label>
+                <label class="adm-field" data-show="approx"><span>Подпись EN</span><input class="adm-input" name="approx_en" maxlength="60" value={v('approx_en')} placeholder="summer 2027" /></label>
+              </div>
+            </details>
+            <div class="adm-actions adm-actions--end">
+              {sel && (
+                <button class="md-btn md-btn--text" name="_action" value="delete" formnovalidate data-confirm="Удалить ивент? Фото с него останутся, но без привязки.">
+                  Удалить
+                </button>
+              )}
+              <button class="md-btn md-btn--filled" name="_action" value="save">
+                {sel ? 'Сохранить' : 'Добавить'}
+              </button>
+            </div>
+          </form>
+        </aside>
+      )
+    }
+  </div>
 </AdminLayout>
+
+<style>
+  .ev-badge {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    width: 64px;
+    height: 52px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: #c4f267;
+    color: #141f00;
+  }
+  .ev-badge b { font: 500 16px/20px var(--font-plain); }
+  .ev-badge small { font: 600 10px/14px var(--font-plain); letter-spacing: 0.3px; }
+  .ev-group { display: grid; gap: 8px; }
+</style>
+
+<script>
+  const sync = () => {
+    const approx = document.querySelector<HTMLInputElement>('[data-tba]')?.checked;
+    document.querySelectorAll<HTMLElement>('[data-show]').forEach((el) => (el.hidden = el.dataset.show !== (approx ? 'approx' : 'exact')));
+  };
+  document.querySelector('[data-tba]')?.addEventListener('change', sync);
+  sync();
+</script>

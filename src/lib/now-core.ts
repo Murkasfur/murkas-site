@@ -11,7 +11,10 @@
 //   6. пары: в пути -> на перемене -> на паре -> на обеде -> еду домой
 //   7. российский праздник
 //   8. статус по умолчанию
-import { terms, routine, type ClassSlot } from '../data/schedule';
+import { terms, routine as ROUTINE, type ClassSlot } from '../data/schedule';
+
+// распорядок: из кода, поверх - из настроек админки (Главная → Сон, Дорога, Перемена)
+let routine = ROUTINE;
 import { holidaysOn } from './holidays';
 import type { Settings } from './settings-core';
 import { weatherStatus, type Weather } from './weather';
@@ -86,6 +89,7 @@ function classStatus(slots: ClassSlot[], m: number): NowStatus | null {
 }
 
 export function computeNow(at: Date, events: NowEvent[], settings: Settings, weather?: Weather | null): NowStatus {
+  routine = settings.routine ? { ...ROUTINE, ...settings.routine, sleep: { ...ROUTINE.sleep, ...settings.routine.sleep } } : ROUTINE;
   // 1. ручной
   const man = settings.manual;
   if (man && (!man.until || Date.parse(man.until) > at.getTime())) return st(man.ru, man.en, 'manual');

@@ -1,163 +1,375 @@
 ---
-// Обзор: всё главное с одного взгляда - что ждёт решения, что сейчас на сайте, что скоро.
+// Обзор, как в макете Figma: приветствие, полоса «Сайт / Сейчас / Вайб», что требует внимания,
+// ближайшее, метрики за период (плитки, посетители по дням, откуда приходят, страницы, ссылки)
+// и мини-карточка портфолио.
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
-import Icon from '../../components/Icon.astro';
-import { loadSettings, fmtDay, torontoToday, size } from '../../lib/admin/kit';
+import BigChart from '../../components/admin/BigChart.astro';
+import Icon, { type IconName } from '../../components/Icon.astro';
+import { loadSettings, patchSettings, handlePost, torontoToday } from '../../lib/admin/kit';
 import { currentNow, SOURCE_RU } from '../../lib/admin/now';
 import { LIMITS, storageUsed } from '../../lib/media-core';
-import { listEvents, statusLabel } from '../../../bot/src/events';
+import { listEvents } from '../../../bot/src/events';
 import { listSpecialDates, upcomingSpecialDates } from '../../lib/special-dates';
-import { pages } from '../../data/site';
-import { describe, deg } from '../../lib/weather';
+import { PERIODS, buckets, ownSeries, firstDay, cfConfigured, cfAnalytics, cfSeries, cfExtra, type Period } from '../../lib/admin/metrics';
+import { getLive, saveLive } from '../../lib/portfolio-live';
+import { getPortfolio } from '../../lib/portfolio';
+import { secrets, loadConfig } from '../../lib/admin/studio';
+import { PLATFORMS } from '../../lib/posts-core';
+import * as pfData from '../../data/portfolio';
 
 export const prerender = false;
 
-const PAGE_RU: Record<string, string> = { home: 'Главная', characters: 'Персонажи', fursuits: 'Фурсьюты', posts: 'Посты', events: 'Ивенты', photos: 'Фото', arts: 'Арты', portfolio: 'Портфолио' };
+const res = await handlePost(Astro, {
+  async site(f) {
+    const open = f.get('open') === '1';
+    await patchSettings((s) => (s.maintenance = !open));
+    return open ? 'Сайт открыт для всех' : 'Сайт закрыт: все видят заглушку';
+  },
+  async hiring(f) {
+    const l = await getLive(true);
+    l.hiringOpen = f.get('on') === '1';
+    await saveLive(l);
+    return l.hiringOpen ? 'Карточка Hire me на портфолио' : 'Карточка Hire me скрыта';
+  },
+  async spot() {
+    const l = await getLive(true);
+    const spots = l.launchSpots ?? pfData.pricing.launch.spots;
+    l.launchTaken = Math.min(spots, (l.launchTaken ?? pfData.pricing.launch.taken) + 1);
+    await saveLive(l);
+    return `Скидка: занято ${l.launchTaken} из ${spots}`;
+  },
+});
+if (res) return res;
 
 const s = await loadSettings();
 const today = torontoToday();
-const [{ now, weather }, events, dates, used, counts] = await Promise.all([
+const [{ now }, events, dates, used, counts, manual, errors, cfg] = await Promise.all([
   currentNow(s),
   listEvents(env.DB),
   listSpecialDates(env.DB),
   storageUsed(env.DB),
   env.DB.prepare(
-    `SELECT
-       (SELECT count(*) FROM media WHERE status = 'pending') AS pending,
-       (SELECT count(*) FROM media WHERE status = 'published' AND kind = 'photo') AS photos,
-       (SELECT count(*) FROM media WHERE status = 'published' AND kind = 'art') AS arts,
-       (SELECT count(*) FROM media WHERE status = 'rejected') AS rejected,
-       (SELECT count(*) FROM media WHERE status = 'published' AND published_at >= datetime('now', '-7 days')) AS week,
-       (SELECT count(*) FROM characters) AS chars,
-       (SELECT count(*) FROM looks) AS looks`,
-  ).first<{ pending: number; photos: number; arts: number; rejected: number; week: number; chars: number; looks: number }>(),
+    `SELECT (SELECT count(*) FROM media WHERE status = 'pending') AS pending,
+            (SELECT max(uploaded_at) FROM media WHERE status = 'pending') AS last`,
+  ).first<{ pending: number; last: string | null }>(),
+  env.DB.prepare(
+    `SELECT t.post_id, t.platform FROM post_targets t JOIN posts p ON p.id = t.post_id
+     WHERE p.status = 'published' AND t.enabled = 1 AND t.status = 'idle' AND t.platform IN ('x', 'instagram', 'tiktok', 'youtube')`,
+  ).all<{ post_id: string; platform: string }>(),
+  env.DB.prepare(`SELECT t.post_id, t.platform, t.error FROM post_targets t WHERE t.enabled = 1 AND t.status = 'error' LIMIT 5`).all<{ post_id: string; platform: string; error: string | null }>(),
+  loadConfig(),
 ]);
-const c = counts ?? { pending: 0, photos: 0, arts: 0, rejected: 0, week: 0, chars: 0, looks: 0 };
-const upcoming = events.filter((e) => (e.end_date ?? e.start_date ?? e.sort_key ?? '') >= today && !['cant', 'missed'].includes(e.status)).slice(0, 5);
-const toMark = events.filter((e) => (e.end_date ?? e.start_date ?? '9999') < today && ['full', 'partial', 'nosuit'].includes(e.status));
-const nextDates = upcomingSpecialDates(dates, today).slice(0, 4);
-const wip = pages.filter((p) => s.pages[p.key] === 'wip').map((p) => PAGE_RU[p.key] ?? p.key);
-const storagePct = Math.round((used / LIMITS.storageBytes) * 100);
-const wd = weather && describe(weather);
-const days = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 864e5);
+
+// ---------- приветствие ----------
+const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+const hello = hour < 5 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 17 ? 'Добрый день' : hour < 23 ? 'Добрый вечер' : 'Доброй ночи';
+const dateLine = new Date().toLocaleDateString('ru-RU', { timeZone: 'America/Toronto', weekday: 'long', day: 'numeric', month: 'long' });
+const ago = (iso: string | null) => {
+  if (!iso) return '';
+  const m = Math.round((Date.now() - Date.parse(`${iso.replace(' ', 'T')}Z`)) / 60000);
+  if (m < 60) return `${Math.max(1, m)} мин назад`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} ч назад` : `${Math.round(h / 24)} дн. назад`;
+};
+const plural = (n: number, a: string, b: string, c: string) => {
+  const x = n % 10, y = n % 100;
+  return x === 1 && y !== 11 ? a : x >= 2 && x <= 4 && (y < 12 || y > 14) ? b : c;
+};
+
+// ---------- требует внимания ----------
+type Todo = { icon: IconName; tone: 'lime' | 'pink' | ''; title: string; sub: string; act: string; href: string };
+const todo: Todo[] = [];
+const c = counts ?? { pending: 0, last: null };
+if (c.pending)
+  todo.push({ icon: 'photo_camera', tone: 'lime', title: `${c.pending} ${plural(c.pending, 'файл ждёт', 'файла ждут', 'файлов ждут')} проверки`, sub: `Загружены гостями, последнее ${ago(c.last)}`, act: 'Проверить', href: '/admin/media' });
+const manualPosts = [...new Set(manual.results.map((r) => r.post_id))];
+if (manualPosts.length) {
+  const plats = [...new Set(manual.results.map((r) => PLATFORMS.find((p) => p.key === r.platform)?.name ?? r.platform))];
+  todo.push({ icon: 'article', tone: 'lime', title: `${manualPosts.length} ${plural(manualPosts.length, 'пост ждёт', 'поста ждут', 'постов ждут')} ручной выкладки`, sub: `${plats.join(' и ')}, текст уже готов`, act: 'Открыть', href: manualPosts.length === 1 ? `/admin/posts/${manualPosts[0]}` : '/admin/posts?manual=1' });
+}
+for (const e of errors.results)
+  todo.push({ icon: 'warning', tone: 'pink', title: `Не вышло в ${PLATFORMS.find((p) => p.key === e.platform)?.name ?? e.platform}`, sub: e.error?.slice(0, 80) ?? 'Ошибка при отправке', act: 'Повторить', href: `/admin/posts/${e.post_id}` });
+const sec = secrets();
+if (!sec.tg || !cfg.tgChannel) todo.push({ icon: 'telegram', tone: 'pink', title: 'Telegram не подключён', sub: !sec.tg ? 'Нет токена бота, автовыкладка туда не работает' : 'Не указан канал', act: 'Переподключить', href: '/admin/settings#accounts' });
+if (!sec.bsky || !cfg.bskyHandle) todo.push({ icon: 'bluesky', tone: 'pink', title: 'Bluesky не подключён', sub: 'Нет пароля приложения или аккаунта', act: 'Переподключить', href: '/admin/settings#accounts' });
+const endOf = (e: (typeof events)[number]) => e.end_date ?? e.start_date ?? e.sort_key ?? '9999';
+for (const e of events.filter((e) => endOf(e) < today && ['full', 'partial', 'nosuit'].includes(e.status)).slice(0, 2))
+  todo.push({ icon: 'event', tone: '', title: `«${e.title_ru}» прошёл: был или нет?`, sub: 'Отметь, чтобы на сайте было честно', act: 'Отметить', href: `/admin/events?tab=past&id=${e.id}` });
+const soonTba = events.filter((e) => !e.start_date && endOf(e) >= today && Date.parse(endOf(e)) - Date.parse(today) < 45 * 864e5);
+for (const e of soonTba.slice(0, 2))
+  todo.push({ icon: 'event', tone: '', title: `У «${e.title_ru}» нет точной даты`, sub: `Стоит TBA, ${e.approx_ru ?? ''}`, act: 'Изменить', href: `/admin/events?id=${e.id}` });
+if (used / LIMITS.storageBytes >= LIMITS.storageWarn)
+  todo.push({ icon: 'warning', tone: 'pink', title: 'Хранилище почти заполнено', sub: `${Math.round((used / LIMITS.storageBytes) * 100)}% из 10 ГБ`, act: 'Медиа', href: '/admin/media?tab=rejected' });
+
+// ---------- скоро ----------
+const nextEv = events.find((e) => endOf(e) >= today && !['cant', 'missed'].includes(e.status));
+const daysTo = (d: string) => Math.max(0, Math.round((Date.parse(d) - Date.parse(today)) / 864e5));
+const MON = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const MONG = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const evWhen = (e: NonNullable<typeof nextEv>) => {
+  if (!e.start_date) return e.approx_ru ?? 'дата уточняется';
+  const a = e.start_date, z = e.end_date;
+  if (!z) return `${+a.slice(8)} ${MON[+a.slice(5, 7) - 1]} ${a.slice(0, 4)}`;
+  return a.slice(0, 7) === z.slice(0, 7) ? `${+a.slice(8)}-${+z.slice(8)} ${MON[+a.slice(5, 7) - 1]} ${a.slice(0, 4)}` : `${+a.slice(8)} ${MON[+a.slice(5, 7) - 1]} - ${+z.slice(8)} ${MON[+z.slice(5, 7) - 1]} ${z.slice(0, 4)}`;
+};
+const nextDates = upcomingSpecialDates(dates, today).slice(0, 2);
+
+// ---------- метрики ----------
+const p = ((PERIODS.map((x) => x.key) as string[]).includes(Astro.url.searchParams.get('p') ?? '') ? Astro.url.searchParams.get('p') : '7d') as Period;
+const off = p === 'all' ? 0 : Math.max(0, Number(Astro.url.searchParams.get('off') ?? 0) || 0);
+const b = buckets(p, off, await firstDay());
+const from = b[0].from;
+const to = b[b.length - 1].to;
+const own = await ownSeries(b);
+const clicks = own.find((x) => x.key === 'clicks')!;
+let cf: Awaited<ReturnType<typeof cfAnalytics>> | null = null;
+let extra: Awaited<ReturnType<typeof cfExtra>> | null = null;
+if (cfConfigured()) {
+  try {
+    [cf, extra] = await Promise.all([cfAnalytics(from, to), cfExtra(from, to)]);
+  } catch {
+    cf = null;
+  }
+}
+const cs = cf ? cfSeries(b, cf.days) : [];
+const visits = cs[0];
+const views = cs[1];
+const delta = (x: { total: number; prev: number | null } | undefined) => (x && x.prev ? Math.round(((x.total - x.prev) / x.prev) * 100) : null);
+const fmt = (n: number | null | undefined) => (n == null ? '-' : n.toLocaleString('ru-RU'));
+const tail = (v: number[]) => {
+  const t = v.slice(-14);
+  const m = Math.max(1, ...t);
+  return t.map((n) => Math.max(10, Math.round((n / m) * 100)));
+};
+const tiles = [
+  { label: 'Посетители', v: visits?.total ?? null, d: null as number | null, bars: visits?.values ?? [], sub: `визиты за ${PERIODS.find((x) => x.key === p)!.label}` },
+  { label: 'Просмотры страниц', v: views?.total ?? null, d: null, bars: views?.values ?? [], sub: visits?.total ? `в среднем ${(views.total / visits.total).toFixed(1).replace('.', ',')} на визит` : 'страниц' },
+  { label: 'Переходы по ссылкам', v: clicks.total, d: delta(clicks), bars: clicks.values, sub: 'по коротким go/ ссылкам' },
+  { label: 'Портфолио', v: extra?.portfolio ?? null, d: null, bars: [], sub: 'визитов на portfolio.murkas.net' },
+];
+const chart = visits ?? clicks;
+const peakI = chart.values.indexOf(Math.max(...chart.values));
+const PAGE: Record<string, string> = { '/': 'Главная', '/ru': 'Главная', '/characters': 'Персонажи', '/fursuits': 'Фурсьюты', '/events': 'Ивенты', '/posts': 'Посты', '/photos': 'Фото', '/arts': 'Арты' };
+const pageName = (k: string) => PAGE[k.replace(/^\/ru(?=\/)/, '')] ?? (k.startsWith('/portfolio') ? 'Портфолио' : k);
+const popular = cf ? Object.entries(cf.paths.reduce<Record<string, number>>((a, x) => ((a[pageName(x.k)] = (a[pageName(x.k)] ?? 0) + x.n), a), {})).sort((a, z) => z[1] - a[1]).slice(0, 5) : [];
+const REF: Record<string, string> = { 't.me': 'Telegram', 'web.telegram.org': 'Telegram', 'www.tiktok.com': 'TikTok', 'www.google.com': 'Google', 'discord.com': 'Discord', 't.co': 'X', 'x.com': 'X', 'bsky.app': 'Bluesky' };
+const refs = cf?.refs.slice(0, 5) ?? [];
+const refTotal = Math.max(1, refs.reduce((a, r) => a + r.n, 0));
+// клики по коротким ссылкам, сложенные по соцсетям, куда они ведут
+const { results: byTarget } = await env.DB.prepare(
+  `SELECT l.target, count(*) AS n FROM link_clicks c JOIN links l ON l.id = c.link_id WHERE date(c.at) BETWEEN ? AND ? GROUP BY l.target`,
+).bind(from, to).all<{ target: string; n: number }>();
+const NETS: [RegExp, string, IconName][] = [[/t\.me|telegram/, 'Telegram', 'telegram'], [/tiktok/, 'TikTok', 'tiktok'], [/youtu/, 'YouTube', 'youtube'], [/(^|\/\/)(www\.)?(x|twitter)\.com/, 'X', 'x'], [/bsky/, 'Bluesky', 'bluesky'], [/instagram/, 'Instagram', 'instagram'], [/discord/, 'Discord', 'discord']];
+const nets = NETS.map(([re, name, icon]) => ({ name, icon, n: byTarget.filter((r) => re.test(r.target)).reduce((a, r) => a + r.n, 0) })).filter((x) => x.n).sort((a, z) => z.n - a.n);
+
+// ---------- портфолио ----------
+const pf = await getPortfolio();
+const live = await getLive(true);
+const spots = live.launchSpots ?? pfData.pricing.launch.spots;
+const taken = Math.min(spots, live.launchTaken ?? pfData.pricing.launch.taken);
+const qs = (o: Record<string, string | number>) => `?${new URLSearchParams({ p, off: String(off), ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) })}`;
 ---
 
-<AdminLayout title="Обзор" active="overview" subtitle="Всё главное по сайту на одном экране">
-  <section class="adm-grid">
-    <a class:list={['adm-card adm-stat', { 'is-alert': c.pending > 0 }]} href="/admin/media">
-      <span class="md-label-large adm-muted">Ждут модерации</span>
-      <span class="adm-stat__value">{c.pending}</span>
-      <span class="md-body-small adm-muted">{c.pending ? 'Открыть и решить' : 'Всё разобрано'}</span>
+<AdminLayout title={`${hello}, Рома`} active="overview" subtitle={`${dateLine.charAt(0).toUpperCase()}${dateLine.slice(1)} • ${todo.length ? `всё под контролем, кроме ${todo.length} ${plural(todo.length, 'мелочи', 'мелочей', 'мелочей')} ниже` : 'всё спокойно'}`}>
+  <a slot="actions" class="md-btn md-btn--outlined" href="/" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Открыть сайт</a>
+
+  <section class="adm-card ov-strip">
+    <form method="post" class="ov-cell" data-autosave>
+      <input type="hidden" name="_action" value="site" />
+      <span class="adm-row__main"><small>Сайт</small><b>{s.maintenance ? 'Закрыт, видна заглушка' : 'Открыт для всех'}</b></span>
+      <label class="adm-switch" aria-label="Сайт открыт"><input type="checkbox" name="open" value="1" checked={!s.maintenance} data-confirm-off="Закрыть сайт для всех?" /><span class="adm-switch__track" /></label>
+    </form>
+    <a class="ov-cell" href="/admin/home">
+      <span class="adm-row__main"><small>Статус «Сейчас» • {s.manual ? 'вручную' : 'по расписанию'}</small><b>{now.ru}</b></span>
+      <span class="adm-iconbtn"><Icon name="edit" size={22} /></span>
     </a>
-    <a class="adm-card adm-stat" href="/admin/media?status=published">
-      <span class="md-label-large adm-muted">На сайте</span>
-      <span class="adm-stat__value">{c.photos + c.arts}</span>
-      <span class="md-body-small adm-muted">{c.photos} фото · {c.arts} артов · +{c.week} за неделю</span>
-    </a>
-    <div class:list={['adm-card adm-stat', { 'is-alert': storagePct >= LIMITS.storageWarn * 100 }]}>
-      <span class="md-label-large adm-muted">Хранилище R2</span>
-      <span class="adm-stat__value">{storagePct}%</span>
-      <span class="md-body-small adm-muted">{size(used)} из {size(LIMITS.storageBytes)}</span>
-    </div>
-    <a class="adm-card adm-stat" href="/admin/pages">
-      <span class="md-label-large adm-muted">Сайт</span>
-      <span class="adm-stat__value">{s.maintenance ? 'Закрыт' : 'Открыт'}</span>
-      <span class="md-body-small adm-muted">{wip.length ? `В работе: ${wip.join(', ')}` : 'Все страницы готовы'}</span>
+    <a class="ov-cell" href="/admin/home">
+      <Icon name="music_note" size={22} class="ov-note" />
+      <span class="adm-row__main"><small>Мой вайб</small><b>{s.vibe ? s.vibe.title || 'Без названия' : 'Трек не выбран'}</b></span>
+      <span class="adm-iconbtn"><Icon name="edit" size={22} /></span>
     </a>
   </section>
 
-  <section class="adm-cols">
-    <div class="adm-card">
-      <div class="adm-card__head">
-        <h2 class="md-title-medium">Сейчас на сайте</h2>
-        <a class="md-btn md-btn--text md-btn--sm" href="/admin/home">Поменять</a>
+  <div class="ov-two">
+    <section class="adm-card" style="gap:4px">
+      <div class="adm-card__head" style="margin-bottom:8px">
+        <h2>Требует внимания</h2>
+        <span class="adm-sub">{todo.length ? `${todo.length} ${plural(todo.length, 'дело', 'дела', 'дел')}` : ''}</span>
       </div>
-      <p class="md-title-large">{now.ru}</p>
-      <p class="md-body-medium adm-muted">{now.en}</p>
-      <div class="adm-actions">
-        <span class:list={['adm-pill', { 'is-warn': now.source === 'manual' }]}>Источник: {SOURCE_RU[now.source]}</span>
-        {wd && <span class="adm-pill">{wd.icon} {deg(weather!.temp)}, {wd.ru.toLowerCase()}</span>}
-        <span class="adm-pill"><Icon name="music_note" size={14} /> {s.vibe ? s.vibe.title || 'Без названия' : 'Вайб без звука'}</span>
-      </div>
-    </div>
+      {
+        todo.map((t) => (
+          <a class="adm-row ov-todo" href={t.href}>
+            <span class:list={['adm-ico', { 'adm-ico--lime': t.tone === 'lime', 'adm-ico--pink': t.tone === 'pink' }]}><Icon name={t.icon} size={20} /></span>
+            <span class="adm-row__main"><b>{t.title}</b><small>{t.sub}</small></span>
+            <span class="adm-link">{t.act}</span>
+          </a>
+        ))
+      }
+      {!todo.length && <div class="adm-empty">Ничего не горит</div>}
+    </section>
 
-    <div class="adm-card">
-      <div class="adm-card__head">
-        <h2 class="md-title-medium">Нужно внимание</h2>
-      </div>
-      <div class="adm-list">
-        {c.pending > 0 && (
-          <a class="adm-row" href="/admin/media">
-            <Icon name="image" />
-            <div class="adm-row__main"><span class="md-body-large">{c.pending} файлов ждут проверки</span></div>
-            <Icon name="chevron_right" />
+    <section class="adm-card">
+      <h2>Скоро</h2>
+      {
+        nextEv ? (
+          <a class="ov-next" href={`/admin/events?id=${nextEv.id}`}>
+            <small>Ближайший ивент</small>
+            <span>
+              <b>{nextEv.start_date ? daysTo(nextEv.start_date) : 'TBA'}</b> {nextEv.start_date ? plural(daysTo(nextEv.start_date), 'день', 'дня', 'дней') : ''}
+            </span>
+            <strong>{nextEv.title_ru} • {evWhen(nextEv)}</strong>
           </a>
-        )}
-        {toMark.map((e) => (
-          <a class="adm-row" href={`/admin/events/${e.id}`}>
-            <Icon name="event" />
-            <div class="adm-row__main">
-              <span class="md-body-large">{e.title_ru}: был или нет?</span>
-              <span class="md-body-small adm-muted">Прошёл {fmtDay(e.end_date ?? e.start_date)}, стоит «{statusLabel(e.status)}»</span>
-            </div>
-            <Icon name="chevron_right" />
-          </a>
-        ))}
-        {s.manual && (
-          <a class="adm-row" href="/admin/home">
-            <Icon name="push_pin" />
-            <div class="adm-row__main">
-              <span class="md-body-large">Висит ручной статус</span>
-              <span class="md-body-small adm-muted">{s.manual.until ? 'Снимется сам' : 'Пока не снимешь'}</span>
-            </div>
-            <Icon name="chevron_right" />
-          </a>
-        )}
-        {storagePct >= LIMITS.storageWarn * 100 && (
-          <div class="adm-row"><Icon name="block" /><div class="adm-row__main"><span class="md-body-large">Хранилище почти заполнено</span></div></div>
-        )}
-        {!c.pending && !toMark.length && !s.manual && storagePct < LIMITS.storageWarn * 100 && <div class="adm-empty md-body-medium">Всё спокойно</div>}
-      </div>
-    </div>
+        ) : (
+          <div class="adm-soft-box adm-sub">Ивентов впереди нет</div>
+        )
+      }
+      {nextDates.map((d) => (
+        <div class="adm-row" style="min-height:52px">
+          <span class="adm-ico"><Icon name={d.icon} size={20} /></span>
+          <span class="adm-row__main">
+            <b>{typeof d.name === 'string' ? d.name : d.name.ru}</b>
+            <small>{d.hasDay ? `${+d.date.slice(8)} ${MONG[+d.date.slice(5, 7) - 1]} • ${d.isToday ? 'сегодня' : `через ${daysTo(d.date)} ${plural(daysTo(d.date), 'день', 'дня', 'дней')}`}` : 'в этом месяце'}</small>
+          </span>
+        </div>
+      ))}
+      <a class="adm-link" href="/admin/events" style="padding:4px 16px">Все ивенты и даты</a>
+    </section>
+  </div>
 
-    <div class="adm-card">
-      <div class="adm-card__head">
-        <h2 class="md-title-medium">Скоро</h2>
-        <a class="md-btn md-btn--text md-btn--sm" href="/admin/events">Все ивенты</a>
-      </div>
-      <div class="adm-list">
-        {upcoming.map((e) => (
-          <a class="adm-row" href={`/admin/events/${e.id}`}>
-            <div class="adm-row__main">
-              <span class="md-body-large">{e.title_ru}</span>
-              <span class="md-body-small adm-muted">{e.start_date ? fmtDay(e.start_date) : `≈ ${e.approx_ru ?? ''}`} · {e.city_ru}</span>
-            </div>
-            <span class="adm-pill">{statusLabel(e.status)}</span>
-          </a>
-        ))}
-        {!upcoming.length && <div class="adm-empty md-body-medium">Впереди пусто</div>}
-      </div>
-    </div>
+  <div class="ov-mhead">
+    <h2>Метрики</h2>
+    <nav class="adm-chips">{PERIODS.map((x) => <a class:list={['adm-chip', { 'is-active': x.key === p }]} href={`?p=${x.key}`}>{x.label}</a>)}</nav>
+  </div>
 
-    <div class="adm-card">
+  <section class="ov-tiles">
+    {tiles.map((t) => (
+      <a class="adm-card ov-tile" href={`/admin/metrics?p=${p}`}>
+        <span class="adm-sub" style="color:var(--md-on-surface)">{t.label}</span>
+        <span class="ov-num"><b>{fmt(t.v)}</b>{t.d != null && <span class:list={['adm-delta', { 'is-down': t.d < 0 }]}>{t.d > 0 ? '+' : ''}{t.d}%</span>}</span>
+        {t.bars.length > 0 && <span class="adm-bars" style="height:24px">{tail(t.bars).map((h) => <i style={`height:${h}%`} />)}</span>}
+        <span class="adm-sub">{t.sub}</span>
+      </a>
+    ))}
+  </section>
+
+  <div class="ov-two">
+    <section class="adm-card" style="gap:16px">
       <div class="adm-card__head">
-        <h2 class="md-title-medium">Важные даты</h2>
-        <a class="md-btn md-btn--text md-btn--sm" href="/admin/dates">Все даты</a>
+        <h3>{visits ? 'Посетители по дням' : 'Переходы по дням'}</h3>
+        <span class="ov-range">
+          {chart.values[peakI] > 0 && <span class="adm-sub">пик {b[peakI].label}</span>}
+          {p !== 'all' && <a class="adm-iconbtn" href={qs({ off: off + 1 })}><Icon name="chevron_left" size={20} /></a>}
+          <b>{b[0].label} - {b[b.length - 1].label}</b>
+          {p !== 'all' && <a class="adm-iconbtn" href={qs({ off: Math.max(0, off - 1) })} style={off ? '' : 'pointer-events:none;opacity:.35'}><Icon name="chevron_right" size={20} /></a>}
+        </span>
       </div>
-      <div class="adm-list">
-        {nextDates.map((d) => (
-          <div class="adm-row">
-            <Icon name={d.icon} />
-            <div class="adm-row__main">
-              <span class="md-body-large">{typeof d.name === 'string' ? d.name : d.name.ru}</span>
-              <span class="md-body-small adm-muted">{d.hasDay ? fmtDay(d.date) : d.date.slice(0, 7)}</span>
-            </div>
-            <span class:list={['adm-pill', { 'is-good': d.isToday }]}>{d.isToday ? 'сегодня' : d.hasDay ? `через ${days(d.date)} дн.` : 'в этом месяце'}</span>
-          </div>
-        ))}
-        {!nextDates.length && <div class="adm-empty md-body-medium">Дат нет</div>}
-      </div>
+      <BigChart buckets={b} values={chart.values} unit={visits ? 'посетителей' : 'переходов'} height={160} />
+    </section>
+
+    <section class="adm-card">
+      <h3>Откуда приходят</h3>
+      {refs.map((r) => (
+        <div class="ov-meter">
+          <span>{r.k === 'напрямую' ? 'Прямые заходы' : REF[r.k] ?? r.k}</span>
+          <small>{Math.round((r.n / refTotal) * 100)}%</small>
+          <span class="adm-meter"><i style={`width:${(r.n / refTotal) * 100}%`} /></span>
+        </div>
+      ))}
+      {!refs.length && <span class="adm-sub">{cfConfigured() ? 'Пока нет данных' : 'Появится после подключения Web Analytics'}</span>}
+    </section>
+  </div>
+
+  <section class="ov-three">
+    <div class="adm-card">
+      <div class="adm-card__head"><h3>Популярные страницы</h3><span class="adm-sub">просмотры</span></div>
+      {popular.map(([k, n]) => <div class="ov-line"><span>{k}</span><b>{fmt(n)}</b></div>)}
+      {!popular.length && <span class="adm-sub">{cfConfigured() ? 'Пока нет данных' : 'Появится после подключения Web Analytics'}</span>}
+    </div>
+    <div class="adm-card">
+      <div class="adm-card__head"><h3>Клики по соцсетям</h3><span class="adm-sub">по ссылкам go/</span></div>
+      {nets.map((x) => <div class="ov-line"><span><Icon name={x.icon} size={20} />{x.name}</span><b>{fmt(x.n)}</b></div>)}
+      {!nets.length && <span class="adm-sub">Переходов за период нет</span>}
+    </div>
+    <div class="adm-card">
+      <div class="adm-card__head"><h3>Портфолио</h3><a class="adm-iconbtn" href="/admin/portfolio" title="Портфолио"><Icon name="work" size={20} /></a></div>
+      <form method="post" data-autosave>
+        <input type="hidden" name="_action" value="hiring" />
+        <label class="adm-toggle">
+          <span>Открыт к найму<small>Карточка Hire me и чип в шапке</small></span>
+          <span class="adm-switch"><input type="checkbox" name="on" value="1" checked={pf.hiring.open} /><span class="adm-switch__track" /></span>
+        </label>
+      </form>
+      <a class="ov-pfrow" href="/admin/portfolio">
+        <span class="adm-row__main"><small>Ставка</small><b>${pf.profile.rate.from}-{pf.profile.rate.to} в час</b></span>
+        <span class="adm-iconbtn"><Icon name="edit" size={20} /></span>
+      </a>
+      <form method="post" class="ov-pfrow">
+        <span class="adm-row__main"><small>Скидка на запуск</small><b>Занято {taken} из {spots} {plural(spots, 'места', 'мест', 'мест')}</b></span>
+        <button class="adm-iconbtn" name="_action" value="spot" title="Ещё одно место занято" disabled={taken >= spots}><Icon name="add" size={22} /></button>
+      </form>
     </div>
   </section>
 </AdminLayout>
+
+<style>
+  .ov-strip { grid-template-columns: repeat(3, 1fr); gap: 0; padding: 0; }
+  .ov-cell { display: flex; align-items: center; gap: 12px; padding: 20px; text-decoration: none; min-width: 0; }
+  .ov-cell + .ov-cell { border-left: 1px solid var(--md-outline-variant); }
+  .ov-cell small { font: 500 12px/16px var(--font-plain) !important; color: var(--md-on-surface-variant); }
+  .ov-cell b { font: 500 14px/20px var(--font-plain) !important; }
+  :global(.ov-note) { color: var(--md-secondary); flex-shrink: 0; }
+  .ov-two { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+  .ov-todo { text-decoration: none; padding: 8px 12px; border-radius: 12px; }
+  .ov-todo:hover { background: var(--md-surface-container-low); }
+  .ov-next { display: grid; gap: 2px; padding: 16px; border-radius: 16px; background: var(--md-secondary-container); color: var(--md-on-secondary-container) !important; text-decoration: none; }
+  .ov-next small { font: 500 12px/16px var(--font-plain); }
+  .ov-next span { font: 400 14px/20px var(--font-plain); }
+  .ov-next span b { font: 400 24px/32px var(--font-plain); }
+  .ov-next strong { font: 500 14px/20px var(--font-plain); }
+  .ov-mhead { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+  .ov-mhead h2 { font: 500 16px/24px var(--font-plain); }
+  .ov-mhead nav { margin-left: auto; }
+  .ov-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .ov-tile { gap: 8px; padding: 16px 20px; text-decoration: none; }
+  .ov-num { display: flex; align-items: center; gap: 8px; }
+  .ov-num b { font: 400 24px/32px var(--font-plain); }
+  .ov-range { display: flex; align-items: center; gap: 4px; }
+  .ov-range b { font: 500 12px/16px var(--font-plain); }
+  .ov-range .adm-sub { margin-right: 12px; }
+  .adm-card h3 { font: 500 14px/20px var(--font-plain); }
+  .ov-meter { display: grid; grid-template-columns: 1fr auto; gap: 4px; font: 400 14px/20px var(--font-plain); }
+  .ov-meter small { font: 500 11px/20px var(--font-plain); color: var(--md-on-surface-variant); }
+  .ov-meter .adm-meter { grid-column: 1 / -1; height: 6px; border-radius: 3px; }
+  .ov-three { display: grid; grid-template-columns: 1fr 1fr 340px; gap: 24px; align-items: start; }
+  .ov-line { display: flex; justify-content: space-between; align-items: center; min-height: 34px; font: 400 14px/20px var(--font-plain); }
+  .ov-line span { display: flex; gap: 10px; align-items: center; }
+  .ov-line b { font-weight: 600; }
+  .ov-pfrow { display: flex; align-items: center; gap: 8px; text-decoration: none; min-height: 48px; }
+  .ov-pfrow small { font: 400 12px/16px var(--font-plain) !important; color: var(--md-on-surface-variant); }
+  .ov-pfrow b { font: 500 14px/20px var(--font-plain) !important; }
+  @media (max-width: 1180px) {
+    .ov-two, .ov-three { grid-template-columns: 1fr; }
+    .ov-tiles { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 700px) {
+    .ov-strip { grid-template-columns: 1fr; }
+    .ov-cell + .ov-cell { border-left: 0; border-top: 1px solid var(--md-outline-variant); }
+    .ov-mhead { flex-wrap: wrap; }
+    .ov-mhead nav { margin-left: 0; }
+  }
+</style>
+
+<script>
+  // переключатели на обзоре сохраняются сразу (закрытие сайта - с вопросом)
+  document.querySelectorAll<HTMLFormElement>('[data-autosave]').forEach((f) =>
+    f.addEventListener('change', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.dataset.confirmOff && !t.checked && !confirm(t.dataset.confirmOff)) {
+        t.checked = true;
+        return;
+      }
+      f.requestSubmit();
+    }),
+  );
+</script>

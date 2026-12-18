@@ -6,7 +6,7 @@ import type { AstroGlobal } from 'astro';
 import { SETTINGS_KEY, mergeSettings, type Settings } from '../settings-core';
 import { sniff, shortId } from '../media-core';
 
-export type Flash = { ok: boolean; text: string };
+export type Flash = { ok?: boolean; text: string; /** куда вернуться после действия (по умолчанию та же страница) */ to?: string };
 const FLASH = 'adm_flash';
 
 /** Свежие настройки, без минутного кэша - в админке нужно видеть, что только что сохранил */
@@ -37,7 +37,9 @@ export const file = (f: FormData, k: string): File | null => {
 
 /** Запомнить сообщение и вернуть редирект на ту же (или другую) страницу */
 export function done(Astro: AstroGlobal, flash: Flash | string, to?: string) {
-  const f: Flash = typeof flash === 'string' ? { ok: true, text: flash } : flash;
+  const f: Flash = typeof flash === 'string' ? { ok: true, text: flash } : { ok: true, ...flash };
+  to ??= f.to;
+  delete f.to;
   Astro.cookies.set(FLASH, JSON.stringify(f), { path: '/admin', httpOnly: true, secure: import.meta.env.PROD, sameSite: 'strict', maxAge: 60 });
   return Astro.redirect(to ?? Astro.url.pathname + Astro.url.search, 303);
 }

@@ -1,5 +1,5 @@
 // Ивенты в админке: разбор формы в черновик (тот же формат, что пишет бот).
-import { parseDay, parseUrl, type EventDraft, type Status, type Kind, STATUSES, KINDS } from '../../../bot/src/events';
+import { parseDay, parseDate, parseUrl, type EventDraft, type Status, type Kind, STATUSES, KINDS } from '../../../bot/src/events';
 import { str, oneOf } from './kit';
 
 const MONTHS_RU = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
@@ -28,6 +28,13 @@ export function draftFromForm(f: FormData): EventDraft | string {
     const u = parseUrl(url);
     if (!u) return 'Ссылка должна начинаться с https://';
     d.url = u;
+  }
+  // одно поле «Даты», как в макете: «13.02.2027 - 15.02.2027» или «20.12.2026 19:00-22:00»
+  if (f.get('mode') !== 'approx' && f.has('dates')) {
+    const r = parseDate(str(f, 'dates', 60) ?? '');
+    if (typeof r === 'string') return r;
+    if (!r.start_date) return 'Даты как 13.02.2027 или 13.02.2027 - 15.02.2027';
+    return Object.assign(d, r);
   }
   if (f.get('mode') === 'approx') {
     const m = /^(\d{4})-(\d{2})$/.exec(str(f, 'month', 7) ?? '');
@@ -60,4 +67,4 @@ export function draftFromForm(f: FormData): EventDraft | string {
   return d;
 }
 
-export const STATUS_TONE: Record<string, string> = { full: 'is-good', partial: 'is-good', nosuit: '', cant: 'is-bad', went: 'is-warn', missed: '' };
+export const STATUS_TONE: Record<string, string> = { full: 'is-good', partial: 'is-ok', nosuit: '', cant: 'is-bad', went: 'is-warn', missed: '' };

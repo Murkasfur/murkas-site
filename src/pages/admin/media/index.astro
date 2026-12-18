@@ -1,12 +1,14 @@
 ---
-// Медиа: модерация присланного, опубликованное, отклонённое.
-// Отмечаешь галочками и жмёшь действие внизу, или кнопки на самой карточке.
+// Медиа, как в макете Figma: вкладки «На проверке / Фото / Арты / Отклонённые»,
+// заявки гостей карточками с «Принять все / Отклонить все», справа - выбранный файл
+// (?id=) со всеми подписями, «На главную», «В «Привет»» и решением.
+import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import Icon from '../../../components/Icon.astro';
-import { handlePost, str, oneOf, fmtDateTime, size } from '../../../lib/admin/kit';
-import { applyMedia, listMedia, pendingGroups, adminFileUrl, catName, CHAR_RU, REASON_RU, type MediaAction, type MediaRow } from '../../../lib/admin/media';
+import { handlePost, str, oneOf, size, loadSettings, patchSettings, saveSettings, dropImage } from '../../../lib/admin/kit';
+import { applyMedia, updateMeta, listMedia, pendingGroups, adminFileUrl, catList, CAT_RU, ART_RU, REASON_RU, type MediaAction, type MediaRow } from '../../../lib/admin/media';
 import { storageUsed, LIMITS } from '../../../lib/media-core';
-import { env } from 'cloudflare:workers';
+import { parseDay, parseUrl } from '../../../../bot/src/events';
 
 export const prerender = false;
 
@@ -15,195 +17,418 @@ const DONE_RU: Record<MediaAction, string> = {
   publish: 'Опубликовано', reject: 'Отклонено', pending: 'Вернуло на проверку', delete: 'Удалено насовсем',
   pin: 'Закреплено', unpin: 'Откреплено', blur: 'Будет размыто на сайте', unblur: 'Размытие снято',
 };
+const getRow = (id: string) => env.DB.prepare(`SELECT * FROM media WHERE id = ? AND status != 'deleted'`).bind(id).first<MediaRow>();
+const ids = (f: FormData) => [...new Set(f.getAll('ids').map(String).filter((x) => /^[a-z0-9]{6,20}$/.test(x)))];
+
+/** Поля правой панели -> база. Строка = ошибка */
+async function saveMeta(row: MediaRow, f: FormData): Promise<string | null> {
+  const chars = f.getAll('who').map(String);
+  const character = chars.includes('arbyss') && chars.includes('murkas') ? 'both' : chars.includes('arbyss') ? 'arbyss' : chars.includes('murkas') ? 'murkas' : null;
+  const cats = f.getAll('category').map(String).filter((c) => (row.kind === 'art' ? ART_RU : CAT_RU)[c]);
+  const date = str(f, 'date', 10);
+  const d = date ? parseDay(date) : null;
+  if (date && !d) return 'Дата как 18.12.2026';
+  const purl = str(f, 'person_url', 500);
+  const ourl = str(f, 'original_url', 500);
+  if ((purl && !parseUrl(purl)) || (ourl && !parseUrl(ourl))) return 'Ссылки только https://';
+  await updateMeta(row.id, {
+    character,
+    category: cats.join(',') || null,
+    event_id: row.kind === 'photo' ? str(f, 'event_id', 80) : row.event_id,
+    look_id: str(f, 'look_id', 80),
+    caption_ru: str(f, 'caption_ru', 500), caption_en: str(f, 'caption_en', 500),
+    title_ru: str(f, 'title_ru', 120), title_en: str(f, 'title_en', 120),
+    person_name: str(f, 'person_name', 80), person_url: purl,
+    taken_date: row.kind === 'photo' ? d : row.taken_date,
+    created_date: row.kind === 'art' ? d : row.created_date,
+    original_url: row.kind === 'art' ? ourl : row.original_url,
+  });
+  const blur = f.get('blur') === '1';
+  if (blur !== !!row.blur_requested) await applyMedia([row.id], blur ? 'blur' : 'unblur');
+  return null;
+}
+
+/** После решения по файлу - следующий ждущий из той же заявки */
+async function nextPending(row: MediaRow) {
+  const n = await env.DB.prepare(`SELECT id FROM media WHERE status = 'pending' AND id != ? ORDER BY (batch_id IS ?) DESC, uploaded_at, position LIMIT 1`).bind(row.id, row.batch_id).first<string>('id');
+  return `/admin/media${n ? `?id=${n}` : ''}`;
+}
 
 const res = await handlePost(Astro, {
-  async apply(f) {
-    // кнопка на карточке (one = «действие:id») действует только на этот файл
-    const one = str(f, 'one', 40)?.split(':');
-    const action = oneOf(one ? one[0] : str(f, 'do', 10), ACTIONS);
-    const ids = one ? [one[1]] : [...new Set(f.getAll('ids').map(String).filter((x) => /^[a-z0-9]{6,20}$/.test(x)))];
+  // массовые действия: заявка целиком или отмеченные галочками
+  async bulk(f, arg) {
+    const action = oneOf(arg || str(f, 'do', 10), ACTIONS);
+    const list = ids(f);
     if (!action) return { ok: false, text: 'Выбери действие' };
-    if (!ids.length) return { ok: false, text: 'Ничего не отмечено' };
-    const n = await applyMedia(ids, action, str(f, 'reason', 20) ?? 'other');
+    if (!list.length) return { ok: false, text: 'Ничего не отмечено' };
+    const n = await applyMedia(list, action, str(f, 'reason', 20) ?? 'other');
     return `${DONE_RU[action]}: ${n} шт.`;
+  },
+  async save(f) {
+    const row = await getRow(str(f, 'id', 20) ?? '');
+    if (!row) return { ok: false, text: 'Файла нет' };
+    const err = await saveMeta(row, f);
+    return err ? { ok: false, text: err } : 'Сохранило';
+  },
+  async decide(f, arg) {
+    const row = await getRow(str(f, 'id', 20) ?? '');
+    const action = oneOf(arg, ACTIONS);
+    if (!row || !action) return { ok: false, text: 'Не понял' };
+    if (action !== 'delete') {
+      const err = await saveMeta(row, f);
+      if (err) return { ok: false, text: err };
+    }
+    await applyMedia([row.id], action, str(f, 'reason', 20) ?? 'other');
+    const to = row.status === 'pending' && (action === 'publish' || action === 'reject') ? await nextPending(row) : action === 'delete' ? '/admin/media?tab=rejected' : undefined;
+    return { text: action === 'publish' && row.status === 'pending' ? 'Принято, уже на сайте' : DONE_RU[action], to };
+  },
+  // «На главную» и «В «Привет»»: файл сначала публикуется, если ещё не на сайте
+  async place(f, arg) {
+    const row = await getRow(str(f, 'id', 20) ?? '');
+    if (!row) return { ok: false, text: 'Файла нет' };
+    const err = await saveMeta(row, f);
+    if (err) return { ok: false, text: err };
+    if (row.status !== 'published') await applyMedia([row.id], 'publish');
+    if (arg === 'hero') {
+      const key = await env.DB.prepare(`SELECT r2_key FROM media WHERE id = ?`).bind(row.id).first<string>('r2_key');
+      if (!key) return { ok: false, text: 'Файл не нашёлся в хранилище' };
+      const s = await loadSettings();
+      const old = s.hero;
+      s.hero = key.split('/').pop()!;
+      await saveSettings(s);
+      if (old !== s.hero) await dropImage(old, s);
+      return 'Стоит в «Привет, это» на главной';
+    }
+    if (row.kind !== 'photo') return { ok: false, text: 'На главную идут только фото' };
+    let slot = 0;
+    await patchSettings((s) => {
+      const at = s.home.findIndex((x) => x?.id === row.id);
+      slot = at >= 0 ? at : Math.max(0, s.home.findIndex((x) => !x));
+      s.home[slot] = { id: row.id, ru: s.home[slot]?.id === row.id ? s.home[slot]!.ru : '', en: s.home[slot]?.id === row.id ? s.home[slot]!.en : '' };
+    });
+    return `Стоит на главной в плитке ${slot + 1}. Подпись - в «Главная»`;
   },
 });
 if (res) return res;
 
-const status = oneOf(Astro.url.searchParams.get('status'), ['pending', 'published', 'rejected'] as const) ?? 'pending';
-const kind = oneOf(Astro.url.searchParams.get('kind'), ['photo', 'art'] as const);
-const page = Math.max(0, Number(Astro.url.searchParams.get('page') ?? 0) || 0);
-const counts = await env.DB.prepare(
-  `SELECT sum(status = 'pending') AS pending, sum(status = 'published') AS published, sum(status = 'rejected') AS rejected FROM media`,
-).first<{ pending: number; published: number; rejected: number }>();
-const used = await storageUsed(env.DB);
-const groups = status === 'pending' ? await pendingGroups() : [];
-const flat = status === 'pending' ? null : await listMedia(status, kind, page);
+// ---------- данные ----------
+const sp = Astro.url.searchParams;
+const tab = oneOf(sp.get('tab'), ['pending', 'photo', 'art', 'rejected'] as const) ?? 'pending';
+const page = Math.max(0, Number(sp.get('page') ?? 0) || 0);
+const [counts, used, settings] = await Promise.all([
+  env.DB.prepare(
+    `SELECT sum(status = 'pending') AS pending, sum(status = 'published' AND kind = 'photo') AS photo, sum(status = 'published' AND kind = 'art') AS art, sum(status = 'rejected') AS rejected FROM media`,
+  ).first<Record<'pending' | 'photo' | 'art' | 'rejected', number>>(),
+  storageUsed(env.DB),
+  loadSettings(),
+]);
+const groups = tab === 'pending' ? await pendingGroups() : [];
+const flat = tab === 'pending' ? null : await listMedia(tab === 'rejected' ? 'rejected' : 'published', tab === 'rejected' ? null : tab, page);
+const visible: MediaRow[] = flat ? flat.rows : groups.flatMap((g) => g.rows);
+const selId = sp.get('id');
+const sel = (selId && ((await getRow(selId)) ?? null)) || visible[0] || null;
+const selGroup = sel ? groups.find((g) => g.rows.some((r) => r.id === sel.id)) : null;
+
+const [{ results: events }, { results: looks }] = await Promise.all([
+  env.DB.prepare(`SELECT id, title_ru, start_date, sort_key FROM events ORDER BY coalesce(start_date, sort_key) DESC`).all<{ id: string; title_ru: string; start_date: string | null; sort_key: string | null }>(),
+  env.DB.prepare(`SELECT l.id, l.name_ru, c.name_ru AS char FROM looks l JOIN characters c ON c.id = l.character_id ORDER BY c.position, l.position`).all<{ id: string; name_ru: string; char: string }>(),
+]);
+const evTitle = new Map(events.map((e) => [e.id, e.title_ru]));
+
 const qs = (p: Record<string, string | number | null>) => {
   const u = new URLSearchParams();
-  for (const [k, v] of Object.entries({ status, kind, page: 0, ...p })) if (v != null && v !== '' && !(k === 'page' && !v)) u.set(k, String(v));
+  for (const [k, v] of Object.entries({ tab: tab === 'pending' ? null : tab, page: page || null, ...p })) if (v != null && v !== '' && v !== 0) u.set(k, String(v));
   return `?${u}`;
 };
-const metaLine = (r: MediaRow) => [r.kind === 'art' ? 'Арт' : 'Фото', r.character ? CHAR_RU[r.character] : null, catName(r) || null, r.person_name].filter(Boolean).join(' · ');
+const ago = (iso: string | null | undefined) => {
+  if (!iso) return '';
+  const t = Date.parse(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`);
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 60) return m <= 1 ? 'только что' : `${m} мин назад`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} ${h % 10 === 1 && h !== 11 ? 'час' : h % 10 >= 2 && h % 10 <= 4 && (h < 12 || h > 14) ? 'часа' : 'часов'} назад`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'вчера' : `${d} дн. назад`;
+};
+const batchTitle = (g: (typeof groups)[number]) => {
+  const n = g.rows.length;
+  const what = g.kind === 'art' ? (n === 1 ? 'арт' : 'арта') : 'фото';
+  const who = g.meta.personName ? ` • от ${g.meta.personName}` : '';
+  return g.id ? `Заявка #${g.id.slice(0, 4).toUpperCase()} • ${n} ${what}${who}` : `Без заявки • ${n} шт`;
+};
+const batchSub = (g: (typeof groups)[number]) => {
+  const blur = g.rows.filter((r) => r.blur_requested).length;
+  const ev = g.meta.eventId ? evTitle.get(String(g.meta.eventId)) : null;
+  return [
+    [ev ? `С ивента «${ev}»` : g.meta.caption ? `«${g.meta.caption}»` : null, ago(g.created_at || g.rows[0]?.uploaded_at)].filter(Boolean).join(', '),
+    blur ? `${blur} ${blur === 1 ? 'просит' : 'просят'} размыть лица` : null,
+  ].filter(Boolean).join(' • ');
+};
+const ddmmyyyy = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
+const pct = Math.min(100, Math.round((used / LIMITS.storageBytes) * 100));
+const gb = (b: number) => `${(b / 1024 ** 3).toFixed(1).replace('.', ',')}`;
+const cats = sel ? catList(sel.category) : [];
+const who = sel?.character === 'both' ? ['arbyss', 'murkas'] : sel?.character ? [sel.character] : [];
+const inHero = sel?.r2_key && settings.hero === sel.r2_key.split('/').pop();
+const inHome = sel && settings.home.some((x) => x?.id === sel.id);
 ---
 
-<AdminLayout title="Медиа" active="media" subtitle={`Фото и арты · занято ${size(used)} из ${size(LIMITS.storageBytes)}`}>
+<AdminLayout title="Медиа" active="media" subtitle="Фото и арты на сайте. Загрузки гостей сначала попадают сюда.">
+  <div slot="actions" class="md-store">
+    <div class="md-store__bar">
+      <span class="adm-sub">Хранилище</span>
+      <b>{gb(used)} из {gb(LIMITS.storageBytes)} ГБ</b>
+      <span class="adm-meter" style="grid-column:1/-1"><i style={`width:${Math.max(pct, 2)}%`}></i></span>
+    </div>
+    <a class="adm-link" href="/admin/settings#uploads">Лимит: {settings.uploadLimit} в день</a>
+  </div>
+
   <nav class="adm-tabs">
-    <a class:list={['adm-tab', { 'is-active': status === 'pending' }]} href={qs({ status: 'pending', kind: null })}>Ждут · {counts?.pending ?? 0}</a>
-    <a class:list={['adm-tab', { 'is-active': status === 'published' }]} href={qs({ status: 'published' })}>На сайте · {counts?.published ?? 0}</a>
-    <a class:list={['adm-tab', { 'is-active': status === 'rejected' }]} href={qs({ status: 'rejected' })}>Отклонённые · {counts?.rejected ?? 0}</a>
-    {
-      status !== 'pending' && (
-        <>
-          <span style="flex:1" />
-          <a class:list={['adm-tab', { 'is-active': !kind }]} href={qs({ kind: null })}>Всё</a>
-          <a class:list={['adm-tab', { 'is-active': kind === 'photo' }]} href={qs({ kind: 'photo' })}>Фото</a>
-          <a class:list={['adm-tab', { 'is-active': kind === 'art' }]} href={qs({ kind: 'art' })}>Арты</a>
-        </>
-      )
-    }
+    <a class:list={['adm-tab', { 'is-active': tab === 'pending' }]} href="?">На проверке • {counts?.pending ?? 0}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'photo' }]} href="?tab=photo">Фото • {counts?.photo ?? 0}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'art' }]} href="?tab=art">Арты • {counts?.art ?? 0}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'rejected' }]} href="?tab=rejected">Отклонённые • {counts?.rejected ?? 0}</a>
   </nav>
 
-  <form method="post" id="media-form" class="adm-form">
-    <input type="hidden" name="_action" value="apply" />
-
-    {
-      status === 'pending' &&
+  <div class="adm-split">
+    <div class="adm-form" style="gap:16px;min-width:0">
+      {
         groups.map((g) => (
-          <section class="adm-card">
-            <div class="adm-card__head">
-              <label class="adm-check">
-                <input type="checkbox" data-group={g.id || 'loose'} />
-                <span class="md-title-medium">{g.id ? `${g.kind === 'art' ? 'Арт' : 'Фото'} · ${g.rows.length} шт · заявка #${g.id.slice(0, 6).toUpperCase()}` : 'Без заявки'}</span>
-              </label>
-              <span class="md-body-small adm-muted">{fmtDateTime(g.created_at || g.rows[0]?.uploaded_at)}</span>
+          <form method="post" class="adm-card md-batch">
+            {g.rows.map((r) => <input type="hidden" name="ids" value={r.id} />)}
+            <input type="hidden" name="reason" value="other" />
+            <div class="adm-card__head" style="align-items:flex-start">
+              <div class="adm-row__main">
+                <b style="white-space:normal">{batchTitle(g)}</b>
+                <small style="white-space:normal">{batchSub(g) || 'Без подписи'}</small>
+              </div>
+              <span class="adm-actions" style="flex-wrap:nowrap">
+                <button class="md-btn md-btn--text" name="_action" value="bulk:reject" data-confirm="Отклонить всю заявку?">Отклонить все</button>
+                <button class="md-btn md-btn--filled" name="_action" value="bulk:publish"><Icon name="check_circle" size={20} />Принять все</button>
+              </span>
             </div>
-            {g.id && (
-              <p class="md-body-medium adm-muted">
-                {[
-                  g.meta.personName ? `От: ${g.meta.personName}` : null,
-                  g.meta.personUrl ? String(g.meta.personUrl) : null,
-                  g.meta.character ? CHAR_RU[String(g.meta.character)] : null,
-                  g.meta.caption ? `«${g.meta.caption}»` : null,
-                ].filter(Boolean).join(' · ') || 'Без подписи'}
-              </p>
-            )}
-            <div class="adm-media">
+            <div class="md-grid">
               {g.rows.map((r) => (
-                <div class="adm-tile">
-                  <label class="adm-tile__pick"><input type="checkbox" name="ids" value={r.id} data-in={g.id || 'loose'} /></label>
-                  <a class="adm-tile__frame" href={`/admin/media/${r.id}`}><img class:list={['adm-tile__img', { 'is-blur': r.blur_requested }]} src={adminFileUrl(r.id)} alt="" loading="lazy" /></a>
-                  <div class="adm-tile__badges">{r.blur_requested ? <span class="adm-pill is-warn">18+</span> : null}</div>
-                  <span class="md-body-small adm-muted adm-tile__meta">{metaLine(r)} · {size(r.bytes ?? 0)}</span>
-                  <div class="adm-tile__tools">
-                    <button class="adm-iconbtn is-on" name="one" value={`publish:${r.id}`} title="Опубликовать"><Icon name="check" size={20} /></button>
-                    <button class="adm-iconbtn" name="one" value={`blur:${r.id}`} title="Размыть (18+)"><Icon name="visibility_off" size={20} /></button>
-                    <button class="adm-iconbtn is-danger" name="one" value={`reject:${r.id}`} title="Отклонить"><Icon name="block" size={20} /></button>
-                    <a class="adm-iconbtn" href={`/admin/media/${r.id}`} title="Подробнее"><Icon name="edit" size={20} /></a>
-                  </div>
+                <a class:list={['md-tile', { 'is-selected': sel?.id === r.id }]} href={qs({ id: r.id })}>
+                  <img src={adminFileUrl(r.id)} alt="" loading="lazy" />
+                  {r.blur_requested ? <span class="adm-pill is-warn md-tile__badge">Размыть лица</span> : null}
+                </a>
+              ))}
+            </div>
+          </form>
+        ))
+      }
+      {tab === 'pending' && !groups.length && <div class="adm-card adm-empty">Всё разобрано</div>}
+
+      {
+        flat && (
+          <form method="post" class="adm-card" id="media-form">
+            <input type="hidden" name="_action" value="bulk" />
+            <div class="adm-card__head">
+              <label class="adm-check"><input type="checkbox" data-all /> <span class="adm-sub">Отметить все на странице</span></label>
+              <span class="adm-sub">{flat.total} шт</span>
+            </div>
+            <div class="md-grid">
+              {flat.rows.map((r) => (
+                <div class:list={['md-tile', { 'is-selected': sel?.id === r.id }]}>
+                  <a href={qs({ id: r.id })}><img src={adminFileUrl(r.id)} alt="" loading="lazy" /></a>
+                  <label class="md-tile__pick"><input type="checkbox" name="ids" value={r.id} /></label>
+                  <span class="md-tile__badge">
+                    {r.pinned ? <span class="adm-pill is-good"><Icon name="push_pin" size={12} /></span> : null}
+                    {r.blur_requested ? <span class="adm-pill is-warn">размыто</span> : null}
+                    {r.reject_reason ? <span class="adm-pill">{REASON_RU[r.reject_reason] ?? r.reject_reason}</span> : null}
+                  </span>
                 </div>
               ))}
             </div>
-          </section>
-        ))
-    }
-    {status === 'pending' && !groups.length && <div class="adm-card adm-empty md-body-large">Всё разобрано</div>}
+            {!flat.rows.length && <div class="adm-empty">Пусто</div>}
+            {flat.total > 48 && (
+              <div class="adm-pager">
+                <a class="adm-iconbtn" href={qs({ page: page - 1, id: null })} style={page === 0 ? 'pointer-events:none;opacity:.4' : ''}><Icon name="chevron_left" /></a>
+                <span class="adm-sub">{page + 1} / {Math.ceil(flat.total / 48)}</span>
+                <a class="adm-iconbtn" href={qs({ page: page + 1, id: null })} style={(page + 1) * 48 >= flat.total ? 'pointer-events:none;opacity:.4' : ''}><Icon name="chevron_right" /></a>
+              </div>
+            )}
+            <div class="adm-bar" data-bar hidden>
+              <span data-count>0</span>
+              <select name="do">
+                {tab !== 'rejected' && <option value="pin">Закрепить</option>}
+                {tab !== 'rejected' && <option value="unpin">Открепить</option>}
+                <option value="blur">Размыть</option>
+                <option value="unblur">Убрать размытие</option>
+                {tab !== 'rejected' && <option value="reject">Убрать с сайта</option>}
+                <option value="pending">Вернуть на проверку</option>
+                {tab === 'rejected' && <option value="publish">Всё-таки опубликовать</option>}
+                {tab === 'rejected' && <option value="delete">Удалить насовсем</option>}
+              </select>
+              <button class="md-btn md-btn--filled md-btn--sm">Применить</button>
+            </div>
+          </form>
+        )
+      }
+    </div>
 
     {
-      flat && (
-        <section class="adm-card">
-          <div class="adm-card__head">
-            <label class="adm-check"><input type="checkbox" data-group="all" /> <span class="md-label-large">Отметить все на странице</span></label>
-            <span class="md-body-small adm-muted">{flat.total} шт</span>
-          </div>
-          <div class="adm-media">
-            {flat.rows.map((r) => (
-              <div class="adm-tile">
-                <label class="adm-tile__pick"><input type="checkbox" name="ids" value={r.id} data-in="all" /></label>
-                <a class="adm-tile__frame" href={`/admin/media/${r.id}`}><img class:list={['adm-tile__img', { 'is-blur': r.blur_requested }]} src={adminFileUrl(r.id)} alt="" loading="lazy" /></a>
-                <div class="adm-tile__badges">
-                  {r.pinned ? <span class="adm-pill is-good"><Icon name="push_pin" size={12} /></span> : null}
-                  {r.blur_requested ? <span class="adm-pill is-warn">18+</span> : null}
-                </div>
-                <span class="md-body-small adm-muted adm-tile__meta">
-                  {metaLine(r)}{r.reject_reason ? ` · ${REASON_RU[r.reject_reason] ?? r.reject_reason}` : ''}
-                </span>
-                <div class="adm-tile__tools">
-                  {status === 'published' ? (
-                    <>
-                      <button class:list={['adm-iconbtn', { 'is-on': r.pinned }]} name="one" value={`${r.pinned ? 'unpin' : 'pin'}:${r.id}`} title={r.pinned ? 'Открепить' : 'Закрепить'}><Icon name="push_pin" size={20} /></button>
-                      <button class:list={['adm-iconbtn', { 'is-on': r.blur_requested }]} name="one" value={`${r.blur_requested ? 'unblur' : 'blur'}:${r.id}`} title="18+ размытие"><Icon name="visibility_off" size={20} /></button>
-                      <button class="adm-iconbtn" name="one" value={`pending:${r.id}`} title="Снять с сайта на проверку"><Icon name="undo" size={20} /></button>
-                    </>
-                  ) : (
-                    <>
-                      <button class="adm-iconbtn is-on" name="one" value={`publish:${r.id}`} title="Всё-таки опубликовать"><Icon name="check" size={20} /></button>
-                      <button class="adm-iconbtn" name="one" value={`pending:${r.id}`} title="Вернуть на проверку"><Icon name="undo" size={20} /></button>
-                      <button class="adm-iconbtn is-danger" name="one" value={`delete:${r.id}`} title="Удалить насовсем" data-confirm="Удалить файл насовсем? Вернуть не получится."><Icon name="delete" size={20} /></button>
-                    </>
-                  )}
-                  <a class="adm-iconbtn" href={`/admin/media/${r.id}`} title="Подробнее"><Icon name="edit" size={20} /></a>
-                </div>
-              </div>
-            ))}
-          </div>
-          {!flat.rows.length && <div class="adm-empty md-body-medium">Пусто</div>}
-          {flat.total > 48 && (
-            <div class="adm-pager">
-              <a class="md-btn md-btn--outlined md-btn--sm" href={qs({ page: page - 1 })} aria-disabled={page === 0} style={page === 0 ? 'pointer-events:none;opacity:.4' : ''}><Icon name="chevron_left" size={18} /></a>
-              <span class="md-body-medium">{page + 1} / {Math.ceil(flat.total / 48)}</span>
-              <a class="md-btn md-btn--outlined md-btn--sm" href={qs({ page: page + 1 })} style={(page + 1) * 48 >= flat.total ? 'pointer-events:none;opacity:.4' : ''}><Icon name="chevron_right" size={18} /></a>
+      sel && (
+        <aside class="adm-card">
+          <form method="post" class="adm-form">
+            <input type="hidden" name="id" value={sel.id} />
+            <div class="adm-card__head">
+              <h2>
+                {sel.kind === 'art' ? 'Арт' : 'Фото'}
+                {selGroup && selGroup.rows.length > 1 ? ` ${selGroup.rows.findIndex((r) => r.id === sel.id) + 1} из ${selGroup.rows.length}` : ''}
+              </h2>
+              <span class="adm-sub">
+                {selGroup?.id ? `заявка #${selGroup.id.slice(0, 4).toUpperCase()}` : sel.status === 'published' ? 'на сайте' : sel.status === 'rejected' ? 'отклонено' : ''}
+              </span>
             </div>
-          )}
-        </section>
+            <a class="md-preview" href={adminFileUrl(sel.id)} target="_blank" rel="noopener" title={`${size(sel.bytes ?? 0)} • ${sel.width ?? '?'}×${sel.height ?? '?'}`}>
+              <img src={adminFileUrl(sel.id)} alt="" />
+            </a>
+            <label class="adm-field"><span>Название</span><input class="adm-input" name="title_ru" maxlength="120" value={sel.title_ru ?? ''} placeholder={sel.kind === 'art' ? 'Как называется арт' : 'Необязательно'} /></label>
+            <label class="adm-field"><span>Подпись RU</span><input class="adm-input" name="caption_ru" maxlength="500" value={sel.caption_ru ?? ''} /></label>
+            <label class="adm-field"><span>{sel.kind === 'art' ? 'Художник' : 'Фотограф'}</span><input class="adm-input" name="person_name" maxlength="80" value={sel.person_name ?? ''} placeholder="@ник" /></label>
+            <label class="adm-field"><span>{sel.kind === 'art' ? 'Когда нарисован' : 'Дата съёмки'}</span><input class="adm-input" name="date" maxlength="10" value={ddmmyyyy(sel.kind === 'art' ? sel.created_date : sel.taken_date)} placeholder="18.12.2026" /></label>
+            <div class="md-group">
+              <span class="adm-sub">Кто или что на {sel.kind === 'art' ? 'арте' : 'фото'}</span>
+              <div class="adm-chips">
+                <label class="adm-chip"><input type="checkbox" name="who" value="arbyss" checked={who.includes('arbyss')} />Arbyss</label>
+                <label class="adm-chip"><input type="checkbox" name="who" value="murkas" checked={who.includes('murkas')} />Муркас</label>
+                {Object.entries(sel.kind === 'art' ? ART_RU : CAT_RU).map(([k, v]) => (
+                  <label class="adm-chip"><input type="checkbox" name="category" value={k} checked={cats.includes(k)} />{v}</label>
+                ))}
+              </div>
+            </div>
+            <div class="adm-fields">
+              {sel.kind === 'photo' && (
+                <label class="adm-field"><span>Ивент</span>
+                  <select name="event_id">
+                    <option value="">Без ивента</option>
+                    {events.map((e) => <option value={e.id} selected={sel.event_id === e.id}>{e.title_ru} {(e.start_date ?? e.sort_key ?? '').slice(0, 4)}</option>)}
+                  </select>
+                </label>
+              )}
+              <label class="adm-field"><span>Образ</span>
+                <select name="look_id">
+                  <option value="">Не указан</option>
+                  {looks.map((l) => <option value={l.id} selected={sel.look_id === l.id}>{l.char} • {l.name_ru}</option>)}
+                </select>
+              </label>
+            </div>
+            <details class="adm-more">
+              <summary>Английский и ссылки</summary>
+              <div class="adm-form">
+                <label class="adm-field"><span>Title EN</span><input class="adm-input" name="title_en" maxlength="120" value={sel.title_en ?? ''} /></label>
+                <label class="adm-field"><span>Caption EN</span><input class="adm-input" name="caption_en" maxlength="500" value={sel.caption_en ?? ''} /></label>
+                <label class="adm-field"><span>Ссылка на автора</span><input class="adm-input" name="person_url" maxlength="500" value={sel.person_url ?? ''} placeholder="https://" /></label>
+                {sel.kind === 'art' && <label class="adm-field"><span>Пост художника</span><input class="adm-input" name="original_url" maxlength="500" value={sel.original_url ?? ''} placeholder="https://" /></label>}
+              </div>
+            </details>
+            <label class="adm-toggle">
+              <span>Размыть лица<small>{sel.status === 'pending' && sel.blur_requested ? 'Гость попросил при загрузке' : 'На сайте откроется по нажатию'}</small></span>
+              <span class="adm-switch"><input type="checkbox" name="blur" value="1" checked={!!sel.blur_requested} /><span class="adm-switch__track" /></span>
+            </label>
+            <div class="adm-actions">
+              {sel.kind === 'photo' && (
+                <button class:list={['md-btn md-btn--outlined', { 'is-selected': inHome }]} name="_action" value="place:home"><Icon name="home" size={20} />На главную</button>
+              )}
+              <button class:list={['md-btn md-btn--outlined', { 'is-selected': inHero }]} name="_action" value="place:hero"><Icon name="pets" size={20} />В «Привет»</button>
+              {sel.status === 'published' && (
+                <button class="md-btn md-btn--outlined" name="_action" value={sel.pinned ? 'decide:unpin' : 'decide:pin'}><Icon name="push_pin" size={20} />{sel.pinned ? 'Открепить' : 'Закрепить'}</button>
+              )}
+            </div>
+            <div class="adm-actions adm-actions--end md-decide">
+              {sel.status === 'rejected' ? (
+                <>
+                  <button class="md-btn md-btn--text" name="_action" value="decide:delete" formnovalidate data-confirm="Удалить файл насовсем? Вернуть не получится.">Удалить насовсем</button>
+                  <button class="md-btn md-btn--filled" name="_action" value="decide:publish"><Icon name="check_circle" size={20} />Опубликовать</button>
+                </>
+              ) : (
+                <>
+                  <details class="md-reject">
+                    <summary class="md-btn md-btn--text">{sel.status === 'published' ? 'Убрать с сайта…' : 'Отклонить…'}</summary>
+                    <div class="md-reject__pop">
+                      <span class="adm-sub">Почему</span>
+                      <div class="adm-chips">
+                        {Object.entries(REASON_RU).map(([k, v]) => <label class="adm-chip"><input type="radio" name="reason" value={k} checked={k === 'other'} />{v}</label>)}
+                      </div>
+                      <button class="md-btn md-btn--filled" name="_action" value="decide:reject">Отклонить</button>
+                    </div>
+                  </details>
+                  {sel.status === 'pending' ? (
+                    <button class="md-btn md-btn--filled" name="_action" value="decide:publish"><Icon name="check_circle" size={20} />Принять</button>
+                  ) : (
+                    <button class="md-btn md-btn--filled" name="_action" value="save">Сохранить</button>
+                  )}
+                </>
+              )}
+            </div>
+          </form>
+        </aside>
       )
     }
-
-    <div class="adm-bar" data-bar hidden>
-      <span class="md-label-large" data-count>0</span>
-      <select name="do">
-        {status !== 'published' && <option value="publish">Опубликовать</option>}
-        {status !== 'rejected' && <option value="reject">Отклонить</option>}
-        {status !== 'pending' && <option value="pending">Вернуть на проверку</option>}
-        <option value="blur">Размыть (18+)</option>
-        <option value="unblur">Убрать размытие</option>
-        {status === 'published' && <option value="pin">Закрепить</option>}
-        {status === 'published' && <option value="unpin">Открепить</option>}
-        {status === 'rejected' && <option value="delete">Удалить насовсем</option>}
-      </select>
-      <select name="reason" data-reason>
-        {Object.entries(REASON_RU).map(([k, v]) => <option value={k} selected={k === 'other'}>{v}</option>)}
-      </select>
-      <button class="md-btn md-btn--filled md-btn--sm" data-apply>Применить</button>
-      <button class="md-btn md-btn--text md-btn--sm" type="button" data-clear>Снять отметки</button>
-    </div>
-  </form>
-
-  <script>
-    const form = document.getElementById('media-form') as HTMLFormElement | null;
-    if (form) {
-      const bar = form.querySelector<HTMLElement>('[data-bar]')!;
-      const count = form.querySelector<HTMLElement>('[data-count]')!;
-      const doSel = form.querySelector<HTMLSelectElement>('select[name="do"]')!;
-      const reason = form.querySelector<HTMLElement>('[data-reason]')!;
-      const boxes = () => [...form.querySelectorAll<HTMLInputElement>('input[name="ids"]')];
-      const sync = () => {
-        const n = boxes().filter((b) => b.checked).length;
-        bar.hidden = n === 0;
-        count.textContent = `Отмечено: ${n}`;
-        reason.hidden = doSel.value !== 'reject';
-      };
-      form.addEventListener('change', (e) => {
-        const t = e.target as HTMLInputElement;
-        if (t.dataset.group) boxes().filter((b) => b.dataset.in === t.dataset.group).forEach((b) => (b.checked = t.checked));
-        sync();
-      });
-      form.querySelector('[data-clear]')?.addEventListener('click', () => {
-        form.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((b) => (b.checked = false));
-        sync();
-      });
-      doSel.addEventListener('change', sync);
-      sync();
-    }
-  </script>
+  </div>
 </AdminLayout>
+
+<style>
+  .md-store { display: flex; align-items: center; gap: 28px; }
+  .md-store__bar { display: grid; grid-template-columns: 1fr auto; gap: 6px 24px; width: 220px; }
+  .md-store__bar b { font: 500 12px/16px var(--font-plain); }
+  .md-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .md-tile { position: relative; display: block; border-radius: 12px; overflow: hidden; background: var(--md-surface-container-high); aspect-ratio: 148 / 140; }
+  .md-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .md-tile > a { display: block; height: 100%; }
+  .md-tile.is-selected { outline: 3px solid var(--md-secondary-container); outline-offset: -3px; }
+  .md-tile.is-selected img { opacity: 0.92; }
+  .md-tile__badge { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; }
+  .md-tile__pick { position: absolute; top: 8px; right: 8px; }
+  .md-tile__pick input { width: 20px; height: 20px; accent-color: var(--md-secondary-container); }
+  .md-tile:has(.md-tile__pick input:checked) { outline: 3px solid var(--md-primary); outline-offset: -3px; }
+  .md-preview { display: block; border-radius: 12px; overflow: hidden; background: var(--md-surface-container-high); }
+  .md-preview img { display: block; width: 100%; max-height: 320px; object-fit: contain; }
+  .md-group { display: grid; gap: 8px; }
+  .md-decide { position: relative; }
+  .md-reject { position: relative; }
+  .md-reject > summary { list-style: none; }
+  .md-reject > summary::-webkit-details-marker { display: none; }
+  .md-reject__pop {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 3;
+    width: 300px;
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--md-surface-container-lowest);
+    border: 1px solid var(--md-outline-variant);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+  }
+  @media (max-width: 900px) {
+    .md-store { width: 100%; justify-content: space-between; gap: 12px; }
+    .md-batch .adm-card__head { flex-wrap: wrap; }
+  }
+</style>
+
+<script>
+  // отметки галочками на вкладках «Фото», «Арты», «Отклонённые»
+  const form = document.getElementById('media-form') as HTMLFormElement | null;
+  if (form) {
+    const bar = form.querySelector<HTMLElement>('[data-bar]')!;
+    const count = form.querySelector<HTMLElement>('[data-count]')!;
+    const boxes = () => [...form.querySelectorAll<HTMLInputElement>('input[name="ids"]')];
+    const sync = () => {
+      const n = boxes().filter((b) => b.checked).length;
+      bar.hidden = n === 0;
+      count.textContent = `Отмечено: ${n}`;
+    };
+    form.addEventListener('change', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.dataset.all !== undefined) boxes().forEach((b) => (b.checked = t.checked));
+      sync();
+    });
+    sync();
+  }
+</script>

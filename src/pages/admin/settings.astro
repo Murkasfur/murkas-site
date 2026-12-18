@@ -55,7 +55,9 @@ const res = await handlePost(Astro, {
   async ai(f) {
     await patch((c) => {
       c.model = str(f, 'model', 60) ?? 'deepseek-flash';
-      c.glossary = str(f, 'glossary', 4000) ?? '';
+      // глоссарий чипами: отмеченные остаются, новое правило дописывается в конец
+      const add = str(f, 'gl_new', 200);
+      c.glossary = [...f.getAll('gl').map(String), ...(add ? [add] : [])].join('\n').slice(0, 4000);
       c.styleRules = f.get('styleRules') === '1';
       c.tgStripTags = f.get('tgStripTags') === '1';
     });
@@ -98,142 +100,210 @@ const rows: Row[] = [
   { key: 'youtube', name: 'YouTube Shorts', icon: 'youtube', note: 'Без аудита видео загружаются приватными', state: ['Вручную', 'is-warn'] },
 ];
 const allowed = (vars.ADMIN_EMAILS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+// правила глоссария по одному: «Муркас = Murkas (панда)» -> чип «Муркас → Murkas»
+const glossary = cfg.glossary.split('\n').flatMap((l) => l.split(/,\s+/)).map((x) => x.trim()).filter(Boolean);
+const glChip = (g: string) => g.replace(/\s*\(.*\)\s*$/, '').replace(/\s*=\s*/, ' → ').replace(/\s+не переводить$/, '');
+const MODELS: [string, string][] = [['deepseek-flash', 'Flash, дешёвая'], ['deepseek-chat', 'Chat, точнее'], ['deepseek-reasoner', 'Reasoner, думает дольше']];
+const AUDIT: Record<string, string> = { tiktok: 'https://developers.tiktok.com/', youtube: 'https://support.google.com/youtube/contact/yt_api_form' };
+const icon = (k: string) => (k === 'bluesky' ? 'bluesky' : k === 'instagram' ? 'instagram' : k === 'x' ? 'x' : k === 'tiktok' ? 'tiktok' : k === 'youtube' ? 'youtube' : 'telegram') as 'telegram';
 ---
 
-<AdminLayout title="Настройки" active="settings" subtitle="Подключения, ИИ, пресеты и доступ. Ключи хранятся в секретах воркера и здесь не показываются">
+<AdminLayout title="Настройки" active="settings" subtitle="Подключения, ИИ, пресеты и доступ. Ключи хранятся в секретах воркера и здесь не показываются.">
   <section class="adm-cols">
-    <div class="adm-form">
-      <div class="adm-card adm-form">
-        <h2 class="md-title-medium">Платформы</h2>
+    <div>
+      <div class="adm-card">
+        <h2>Платформы</h2>
         <div class="adm-list">
           {rows.map((r) => (
             <div class="adm-row">
-              <span class="adm-thumb" style="display:grid;place-items:center;width:40px;height:40px;border-radius:20px"><Icon name={r.icon} size={20} /></span>
-              <span class="adm-row__main"><span class="md-body-large">{r.name}</span><span class="md-body-small adm-muted">{r.note}</span></span>
+              <span class="adm-ico adm-ico--round"><Icon name={icon(r.key)} size={20} /></span>
+              <span class="adm-row__main"><b style="font-weight:500">{r.name}</b><small style="white-space:normal">{r.note}</small></span>
               <span class:list={['adm-pill', r.state[1]]}>{r.state[0]}</span>
+              {r.state[1] === 'is-bad' && <a class="adm-link st-act" href="#accounts" data-open="accounts">Переподключить</a>}
+              {AUDIT[r.key] && <a class="adm-link st-act" href={AUDIT[r.key]} target="_blank" rel="noopener">Подать на аудит</a>}
             </div>
           ))}
         </div>
-        <form method="post" class="adm-form">
-          <input type="hidden" name="_action" value="accounts" />
-          <div class="adm-fields">
+        <details class="adm-more" id="accounts">
+          <summary>Аккаунты и секреты</summary>
+          <form method="post" class="adm-form">
+            <input type="hidden" name="_action" value="accounts" />
             <label class="adm-field"><span>Telegram-канал</span><input class="adm-input" name="tgChannel" value={cfg.tgChannel} placeholder="@murkas_channel" /><small>Бот должен быть админом канала с правом публиковать</small></label>
             <label class="adm-field"><span>Аккаунт Bluesky</span><input class="adm-input" name="bskyHandle" value={cfg.bskyHandle} placeholder="murkas.bsky.social" /></label>
-          </div>
-          <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить аккаунты</button></div>
-        </form>
-        <small class="md-body-small adm-muted">Секреты ставятся командой <code>npx wrangler secret put ИМЯ</code>: TG_BOT_TOKEN, BSKY_APP_PASSWORD, DEEPSEEK_API_KEY</small>
+            <small class="adm-sub">Секреты ставятся командой <code>npx wrangler secret put ИМЯ</code>: TG_BOT_TOKEN, BSKY_APP_PASSWORD, DEEPSEEK_API_KEY</small>
+            <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled">Сохранить</button></div>
+          </form>
+        </details>
       </div>
 
-      <div class="adm-card adm-form">
-        <h2 class="md-title-medium">Пресеты платформ</h2>
-        <p class="md-body-small adm-muted">Кнопки в редакторе поста: включают ровно эти платформы</p>
-        <div class="adm-list">
+      <div class="adm-card">
+        <div class="adm-card__head">
+          <h2>Пресеты платформ</h2>
+          <a class="md-btn md-btn--text" href="#preset-new" data-open="preset-new"><Icon name="add" />Новый пресет</a>
+        </div>
+        <div class="st-presets">
           {[...cfg.presets.map((p, i) => ({ ...p, i: String(i) })), { name: '', platforms: [] as PlatformKey[], i: 'new' }].map((p) => (
-            <form method="post" class="adm-form" style="padding:10px 0;border-top:1px solid var(--md-outline-variant)">
-              <div class="adm-form--inline">
-                <label class="adm-field" style="flex:1"><span>{p.i === 'new' ? 'Новый пресет' : 'Название'}</span><input class="adm-input" name={`pname_${p.i}`} value={p.name} maxlength="30" placeholder="Например: Только RU" /></label>
-                <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`preset:${p.i}`}>{p.i === 'new' ? 'Добавить' : 'Сохранить'}</button>
-                {p.i !== 'new' && <button class="adm-iconbtn is-danger" name="_action" value={`presetDel:${p.i}`} title="Удалить"><Icon name="delete" size={18} /></button>}
-              </div>
-              <div class="adm-actions">
-                {PLATFORMS.map((pl) => <label class="adm-check"><input type="checkbox" name={`pp_${p.i}`} value={pl.key} checked={p.platforms.includes(pl.key)} />{pl.name.replace('-канал', '')}</label>)}
-              </div>
-            </form>
+            <details class:list={['st-preset', { 'is-new': p.i === 'new' }]} id={p.i === 'new' ? 'preset-new' : undefined}>
+              <summary>
+                <span class="adm-row__main">
+                  <span>{p.i === 'new' ? 'Новый пресет' : p.name}</span>
+                  <small>{p.i === 'new' ? 'Название и платформы' : p.platforms.length === PLATFORMS.length ? 'Все платформы' : ['Сайт', ...p.platforms.map((k) => PLATFORMS.find((x) => x.key === k)?.name.replace('-канал', '') ?? k)].join(', ')}</small>
+                </span>
+                {p.i !== 'new' && <span class="adm-link">Изменить</span>}
+              </summary>
+              <form method="post" class="adm-form">
+                <label class="adm-field"><span>Название</span><input class="adm-input" name={`pname_${p.i}`} value={p.name} maxlength="30" placeholder="Например: Только RU" required /></label>
+                <div class="adm-chips">
+                  {PLATFORMS.map((pl) => <label class="adm-chip"><input type="checkbox" name={`pp_${p.i}`} value={pl.key} checked={p.platforms.includes(pl.key)} />{pl.name.replace('-канал', '')}</label>)}
+                </div>
+                <div class="adm-actions adm-actions--end">
+                  {p.i !== 'new' && <button class="md-btn md-btn--text" name="_action" value={`presetDel:${p.i}`} formnovalidate data-confirm={`Удалить пресет «${p.name}»?`}>Удалить</button>}
+                  <button class="md-btn md-btn--filled" name="_action" value={`preset:${p.i}`}>{p.i === 'new' ? 'Добавить' : 'Сохранить'}</button>
+                </div>
+              </form>
+            </details>
           ))}
         </div>
-        <form method="post" class="adm-form">
-          <input type="hidden" name="_action" value="defaults" />
-          <span class="md-title-small">У нового поста включены</span>
-          <div class="adm-list">
-            {PLATFORMS.map((pl) => (
-              <div class="adm-row">
-                <label class="adm-check" style="flex:1"><input type="checkbox" name={`d_on_${pl.key}`} value="1" checked={!!cfg.defaults[pl.key]?.on} />{pl.name}</label>
-                <select name={`d_lang_${pl.key}`} style="width:auto;min-height:36px">
-                  <option value="ru" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'ru'}>RU</option>
-                  <option value="en" selected={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'en'}>EN</option>
-                </select>
-              </div>
-            ))}
-          </div>
-          <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
-        </form>
+        <details class="adm-more">
+          <summary>Что включено у нового поста</summary>
+          <form method="post" class="adm-form" data-autosave>
+            <input type="hidden" name="_action" value="defaults" />
+            <div class="adm-list">
+              {PLATFORMS.map((pl) => (
+                <div class="adm-row" style="min-height:48px">
+                  <label class="adm-chip"><input type="checkbox" name={`d_on_${pl.key}`} value="1" checked={!!cfg.defaults[pl.key]?.on} />{pl.name}</label>
+                  <span style="flex:1" />
+                  <span class="adm-chips">
+                    <label class="adm-chip"><input type="radio" name={`d_lang_${pl.key}`} value="ru" checked={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'ru'} />RU</label>
+                    <label class="adm-chip"><input type="radio" name={`d_lang_${pl.key}`} value="en" checked={(cfg.defaults[pl.key]?.lang ?? pl.lang) === 'en'} />EN</label>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </form>
+        </details>
       </div>
 
-      <div class="adm-card adm-form">
-        <h2 class="md-title-medium">Доступ к админке</h2>
-        <p class="md-body-medium adm-muted">Вход через Cloudflare Access по коду на почту. Ссылок на /admin на сайте нет, чужим отвечает 404.</p>
-        <div class="adm-list">
-          <div class="adm-row"><span class="adm-row__main"><span class="md-body-large">Сейчас вошёл</span><span class="md-body-small adm-muted">{Astro.locals.admin?.email}</span></span></div>
-          <div class="adm-row">
-            <span class="adm-row__main"><span class="md-body-large">Проверка подписи Access</span><span class="md-body-small adm-muted">CF_ACCESS_TEAM_DOMAIN и CF_ACCESS_AUD</span></span>
-            <span class:list={['adm-pill', accessConfigured() ? 'is-good' : 'is-bad']}>{accessConfigured() ? 'Включена' : 'Нет секретов'}</span>
-          </div>
-          <div class="adm-row">
-            <span class="adm-row__main"><span class="md-body-large">Кому можно</span><span class="md-body-small adm-muted">Почты меняются в Cloudflare: Zero Trust → Access controls → Policies → «Только я»{allowed.length ? `. Плюс ADMIN_EMAILS: ${allowed.join(', ')}` : ''}</span></span>
-            <a class="md-btn md-btn--text md-btn--sm" href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare<Icon name="open_in_new" size={16} /></a>
-          </div>
+      <div class="adm-card">
+        <h2>Доступ к админке</h2>
+        <p class="adm-sub">Вход через Cloudflare Access по коду на почту. Ссылок на /admin на сайте нет.</p>
+        <div class="st-access">
+          <label class="adm-field" style="flex:1"><span>Разрешённые почты</span><input class="adm-input" readonly value={[Astro.locals.admin?.email, ...allowed].filter((x, i, a) => x && a.indexOf(x) === i).join(', ')} /></label>
+          <a class="md-btn md-btn--outlined" href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener" title="Почты меняются в Cloudflare: Zero Trust → Access → Policies → «Только я»"><Icon name="add" />Добавить</a>
+        </div>
+        <div class="adm-row" style="min-height:0">
+          <span class="adm-row__main"><small>Проверка подписи Access (CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD)</small></span>
+          <span class:list={['adm-pill', accessConfigured() ? 'is-good' : 'is-bad']}>{accessConfigured() ? 'Включена' : 'Нет секретов'}</span>
         </div>
       </div>
     </div>
 
-    <div class="adm-form">
-      <form method="post" class="adm-card adm-form">
+    <div>
+      <form method="post" class="adm-card" data-autosave>
         <input type="hidden" name="_action" value="ai" />
         <div class="adm-card__head">
-          <h2 class="md-title-medium"><Icon name="auto_awesome" size={20} /> ИИ: перевод и теги</h2>
+          <h2 style="display:flex;gap:8px;align-items:center"><Icon name="auto_awesome" /> ИИ: перевод и теги</h2>
           <span class:list={['adm-pill', sec.deepseek ? 'is-good' : 'is-bad']}>{sec.deepseek ? 'DeepSeek подключён' : 'Нет ключа'}</span>
         </div>
-        <div class="adm-fields">
-          <label class="adm-field"><span>Модель</span><input class="adm-input" name="model" value={cfg.model} /><small>deepseek-flash - дешёвая и быстрая</small></label>
-          <div class="adm-field"><span>Потрачено в {MONTH}</span><span class="md-body-large">{usage.calls} запросов</span><small>{fmt(usage.input)} токенов на вход, {fmt(usage.output)} на выход</small></div>
+        <div class="adm-fields adm-fields--2">
+          <label class="adm-field"><span>Модель</span>
+            <select name="model">
+              {MODELS.map(([k, v]) => <option value={k} selected={cfg.model === k}>{v}</option>)}
+              {!MODELS.some(([k]) => k === cfg.model) && <option value={cfg.model} selected>{cfg.model}</option>}
+            </select>
+          </label>
+          <label class="adm-field" title={`${fmt(usage.input)} токенов на вход, ${fmt(usage.output)} на выход`}><span>Потрачено в {MONTH}</span><input class="adm-input" readonly value={`${usage.calls} запросов`} /></label>
         </div>
-        <label class="adm-field"><span>Глоссарий: как переводить и что не переводить</span><textarea name="glossary" rows="6">{cfg.glossary}</textarea><small>Правило на строку: «Муркас = Murkas», «Arbyss не переводить»</small></label>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Мои правила стиля</span><span class="md-body-small adm-muted">Без длинных тире, без «не просто А, а Б», без канцелярита</span></span>
-          <input type="checkbox" name="styleRules" value="1" checked={cfg.styleRules} /><span class="adm-switch__track" />
+        <span class="adm-sub">Глоссарий: не переводить и писать так</span>
+        <div class="adm-chips">
+          {glossary.map((g) => <label class="adm-chip" title={`${g}. Сними галочку, чтобы убрать`}><input type="checkbox" name="gl" value={g} checked />{glChip(g)}</label>)}
+          <details class="st-gl">
+            <summary class="adm-chip"><Icon name="add" size={18} />Добавить</summary>
+            <span class="st-gl__pop">
+              <input class="adm-input adm-input--sm" name="gl_new" maxlength="200" placeholder="кигуруми = kigurumi или «Arbyss не переводить»" />
+              <button class="md-btn md-btn--filled md-btn--sm">Добавить</button>
+            </span>
+          </details>
+        </div>
+        <label class="adm-toggle">
+          <span>Мои правила стиля<small>Без длинных тире, без «не просто А, а Б», без канцелярита</small></span>
+          <span class="adm-switch"><input type="checkbox" name="styleRules" value="1" checked={cfg.styleRules} /><span class="adm-switch__track" /></span>
         </label>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Вырезать хэштеги в Telegram</span><span class="md-body-small adm-muted">Пост уходит в канал без тегов</span></span>
-          <input type="checkbox" name="tgStripTags" value="1" checked={cfg.tgStripTags} /><span class="adm-switch__track" />
+        <label class="adm-toggle">
+          <span>Вырезать хэштеги в Telegram<small>Пост уходит в канал без тегов</small></span>
+          <span class="adm-switch"><input type="checkbox" name="tgStripTags" value="1" checked={cfg.tgStripTags} /><span class="adm-switch__track" /></span>
         </label>
-        <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
       </form>
 
-      <form method="post" class="adm-card adm-form">
+      <form method="post" class="adm-card" id="uploads" data-autosave>
         <input type="hidden" name="_action" value="uploads" />
-        <h2 class="md-title-medium">Загрузки гостей</h2>
-        <div class="adm-fields">
-          <label class="adm-field"><span>Файлов в сутки с одного IP</span><input class="adm-input" type="number" min="0" max="10000" name="limit" value={s.uploadLimit} required /><small>0 = форма «Прислать фото» выключена</small></label>
-          <div class="adm-field"><span>Хранилище</span><span class="md-body-large">до {Math.round(LIMITS.storageBytes / 1024 ** 3)} ГБ</span><small>Размер файла задан в коде (media-core.ts)</small></div>
+        <h2>Загрузки гостей</h2>
+        <div class="adm-fields adm-fields--2">
+          <label class="adm-field"><span>Лимит в день</span><input class="adm-input" type="number" min="0" max="10000" name="limit" value={s.uploadLimit} required /><small>Файлов с одного IP, 0 = форма выключена</small></label>
+          <label class="adm-field"><span>Размер файла до</span><input class="adm-input" readonly value={`${LIMITS.photoBytes / 1024 ** 2} МБ фото, ${LIMITS.artBytes / 1024 ** 2} МБ арт`} /><small>Меняется в коде (media-core.ts)</small></label>
         </div>
-        <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
       </form>
 
-      <form method="post" class="adm-card adm-form">
+      <form method="post" class="adm-card" data-autosave>
         <input type="hidden" name="_action" value="sensitive" />
-        <h2 class="md-title-medium">Чувствительный контент (18+)</h2>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Спрашивать «Мне есть 18»</span><span class="md-body-small adm-muted">Один раз, ответ запоминается в браузере и снимает размытие у всех постов</span></span>
-          <input type="checkbox" name="ask18" value="1" checked={cfg.ask18} /><span class="adm-switch__track" />
+        <h2>Чувствительный контент</h2>
+        <label class="adm-toggle">
+          <span>Спрашивать «Мне есть 18»<small>Один раз, ответ запоминается в браузере</small></span>
+          <span class="adm-switch"><input type="checkbox" name="ask18" value="1" checked={cfg.ask18} /><span class="adm-switch__track" /></span>
         </label>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Выключать Instagram, TikTok и Shorts</span><span class="md-body-small adm-muted">Когда у поста ставишь флаг 18+</span></span>
-          <input type="checkbox" name="sensitiveOff" value="1" checked={cfg.sensitiveOff} /><span class="adm-switch__track" />
+        <label class="adm-toggle">
+          <span>Выключать Instagram, TikTok и Shorts<small>Для постов с флагом 18+</small></span>
+          <span class="adm-switch"><input type="checkbox" name="sensitiveOff" value="1" checked={cfg.sensitiveOff} /><span class="adm-switch__track" /></span>
         </label>
-        <label class="adm-switch adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Спойлер в Telegram</span><span class="md-body-small adm-muted">Фото и видео под размытием</span></span>
-          <input type="checkbox" name="tgSpoiler" value="1" checked={cfg.tgSpoiler} /><span class="adm-switch__track" />
+        <label class="adm-toggle">
+          <span>Спойлер в Telegram<small>Медиа под размытием</small></span>
+          <span class="adm-switch"><input type="checkbox" name="tgSpoiler" value="1" checked={cfg.tgSpoiler} /><span class="adm-switch__track" /></span>
         </label>
-        <div class="adm-actions"><button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button></div>
       </form>
 
       <div class="adm-card">
-        <div class="adm-row" style="border:0;padding:0">
-          <span class="adm-row__main"><span class="md-body-large">Посещаемость в Метриках</span><span class="md-body-small adm-muted">Cloudflare Web Analytics: CF_API_TOKEN, CF_ACCOUNT_ID, CF_SITE_TAG</span></span>
+        <div class="adm-row" style="min-height:0;padding:0">
+          <span class="adm-row__main"><b style="font-weight:500">Посещаемость в Метриках</b><small>Cloudflare Web Analytics: CF_API_TOKEN, CF_ACCOUNT_ID, CF_SITE_TAG</small></span>
           <span class:list={['adm-pill', cfConfigured() ? 'is-good' : 'is-warn']}>{cfConfigured() ? 'Подключено' : 'Не настроено'}</span>
         </div>
       </div>
     </div>
   </section>
+
+  <style is:global>
+    .st-act { margin-left: 8px; white-space: nowrap; }
+    .st-presets { display: grid; gap: 10px; }
+    .st-preset { border-radius: 12px; background: var(--md-surface-container-high); --fld-bg: var(--md-surface-container-high); }
+    .st-preset.is-new:not([open]) { display: none; }
+    .st-preset > summary { list-style: none; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 16px; cursor: pointer; }
+    .st-preset > summary::-webkit-details-marker { display: none; }
+    .st-preset > summary span > span { font: 400 14px/20px var(--font-plain); }
+    .st-preset > form { padding: 4px 16px 16px; }
+    .st-preset .adm-input { background: var(--md-surface-container-high); }
+    .st-access { display: flex; gap: 12px; align-items: center; }
+    .st-gl { position: relative; }
+    .st-gl > summary { list-style: none; }
+    .st-gl > summary::-webkit-details-marker { display: none; }
+    .st-gl__pop { position: absolute; z-index: 3; top: 40px; left: 0; display: flex; gap: 8px; width: 380px; padding: 12px; border-radius: 12px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+    @media (max-width: 600px) { .st-access { flex-wrap: wrap; } .st-gl__pop { width: 280px; flex-wrap: wrap; } }
+  </style>
+  <script>
+    // переключатели, модель, глоссарий, лимит - сохраняются сразу
+    document.querySelectorAll<HTMLFormElement>('[data-autosave]').forEach((f) =>
+      f.addEventListener('change', (e) => {
+        if ((e.target as HTMLElement).getAttribute('name') === 'gl_new') return;
+        f.requestSubmit();
+      }),
+    );
+    // «Переподключить» / «Новый пресет» раскрывают нужный блок
+    document.querySelectorAll<HTMLAnchorElement>('[data-open]').forEach((a) =>
+      a.addEventListener('click', (e) => {
+        const d = document.getElementById(a.dataset.open!) as HTMLDetailsElement | null;
+        if (!d) return;
+        e.preventDefault();
+        d.open = true;
+        d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }),
+    );
+  </script>
 </AdminLayout>

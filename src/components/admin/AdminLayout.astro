@@ -12,8 +12,10 @@ interface Props {
   title: string;
   active: string;
   subtitle?: string;
+  /** ссылка «← Назад» над заголовком: [адрес, подпись] */
+  back?: [string, string];
 }
-const { title, active, subtitle } = Astro.props;
+const { title, active, subtitle, back } = Astro.props;
 const flash = takeFlash(Astro);
 const email = Astro.locals.admin?.email ?? '';
 // сколько ждёт модерации - бейдж у «Медиа»
@@ -27,16 +29,16 @@ const groups: { title?: string; items: Item[] }[] = [
     items: [
       { key: 'posts', label: 'Посты', icon: 'article', href: '/admin/posts' },
       { key: 'events', label: 'Ивенты', icon: 'event', href: '/admin/events' },
-      { key: 'media', label: 'Медиа', icon: 'image', href: '/admin/media', badge: pending },
-      { key: 'dates', label: 'Важные даты', icon: 'cake', href: '/admin/dates' },
+      { key: 'media', label: 'Медиа', icon: 'photo_camera', href: '/admin/media', badge: pending },
       { key: 'characters', label: 'Персонажи', icon: 'pets', href: '/admin/characters' },
+      { key: 'dates', label: 'Важные даты', icon: 'cake', href: '/admin/dates' },
     ],
   },
   {
     title: 'Сайт',
     items: [
       { key: 'home', label: 'Главная', icon: 'home', href: '/admin/home' },
-      { key: 'pages', label: 'Страницы', icon: 'grid_view', href: '/admin/pages' },
+      { key: 'pages', label: 'Страницы', icon: 'tune', href: '/admin/pages' },
       { key: 'hidden', label: 'Скрытые страницы', icon: 'flight', href: '/admin/hidden' },
       { key: 'portfolio', label: 'Портфолио', icon: 'work', href: '/admin/portfolio' },
     ],
@@ -62,27 +64,21 @@ const groups: { title?: string; items: Item[] }[] = [
   </head>
   <body class="adm">
     <aside class="adm-side" id="adm-side">
-      <a class="adm-brand" href="/admin">
-        <span class="adm-brand__logo">M</span>
-        <span>
-          <span class="md-title-medium">murkas.net</span>
-          <span class="md-body-small adm-muted">админка</span>
-        </span>
-      </a>
+      <a class="adm-brand" href="/admin"><b>Murkas</b><small>Админка</small></a>
       <form method="post" action="/admin/posts" class="adm-new">
-        <button class="md-btn md-btn--filled" name="_action" value="create"><Icon name="add" size={20} />Новый пост</button>
+        <button class="md-btn md-btn--filled" name="_action" value="create"><Icon name="add" />Новый пост</button>
       </form>
       <nav class="adm-nav">
         {
           groups.map((g) => (
             <div class="adm-nav__group">
-              {g.title && <div class="adm-nav__title md-label-medium">{g.title}</div>}
+              {g.title && <div class="adm-nav__title">{g.title}</div>}
               {g.items.map((it) =>
                 it.href ? (
                   <a class:list={['adm-nav__item', { 'is-active': it.key === active }]} href={it.href}>
-                    <Icon name={it.icon} size={22} />
-                    <span class="md-label-large">{it.label}</span>
-                    {it.badge ? <span class="adm-badge md-label-small">{it.badge > 99 ? '99+' : it.badge}</span> : null}
+                    <Icon name={it.icon} />
+                    <span>{it.label}</span>
+                    {it.badge ? <span class="adm-badge">{it.badge > 99 ? '99+' : it.badge}</span> : null}
                   </a>
                 ) : (
                   <span class="adm-nav__item is-soon" title="Скоро">
@@ -98,18 +94,10 @@ const groups: { title?: string; items: Item[] }[] = [
       </nav>
       <div class="adm-side__foot">
         <a class:list={['adm-nav__item', { 'is-active': active === 'settings' }]} href="/admin/settings">
-          <Icon name="settings" size={22} />
-          <span class="md-label-large">Настройки</span>
+          <Icon name="settings" />
+          <span>Настройки</span>
         </a>
-        <a class="adm-nav__item" href="/" target="_blank" rel="noopener">
-          <Icon name="open_in_new" size={22} />
-          <span class="md-label-large">Открыть сайт</span>
-        </a>
-        <a class="adm-nav__item" href="/cdn-cgi/access/logout">
-          <Icon name="arrow_back" size={22} />
-          <span class="md-label-large">Выйти</span>
-        </a>
-        {email && <div class="adm-email"><span class="md-body-small adm-muted">Вход через Cloudflare Access</span><span class="md-body-medium">{email}</span></div>}
+        <div class="adm-email"><span>Вход через Cloudflare Access</span><span>{email || "локальная разработка"}</span></div>
       </div>
     </aside>
 
@@ -120,8 +108,10 @@ const groups: { title?: string; items: Item[] }[] = [
           <Icon name="menu" />
         </button>
         <div>
-          <h1 class="md-headline-small">{title}</h1>
-          {subtitle && <p class="md-body-medium adm-muted">{subtitle}</p>}
+          {back && <a class="adm-head__back" href={back[0]}><Icon name="arrow_back" size={18} />{back[1]}</a>}
+          <h1>{title}</h1>
+          {subtitle && <p>{subtitle}</p>}
+          <slot name="sub" />
         </div>
         <div class="adm-head__actions"><slot name="actions" /></div>
       </header>

@@ -9,11 +9,17 @@ export const SETTINGS_KEY = 'settings';
 
 export type Settings = {
   maintenance: boolean;
+  /** Свой текст заглушки «Сайт ненадолго закрыт» (админка → Страницы). Пусто = стандартный */
+  maintText?: { ru: string; en: string };
+  /** Порядок страниц в меню сайта (админка → Страницы). Нет = как в site.ts */
+  order?: PageKey[];
   pages: Record<PageKey, PageStatus>;
   /** Статус «Сейчас» по умолчанию - когда нет пар, ивентов и т.п. (/default) */
   now: { ru: string; en: string };
   /** Ручной статус (/now): перекрывает расписание. until = ISO-время или null (пока не снимешь) */
   manual?: { ru: string; en: string; until: string | null } | null;
+  /** Распорядок для «Сейчас» (админка → Главная): сон, дорога и перемена в минутах. Нет = из data/schedule.ts */
+  routine?: { sleep: { from: string; to: string }; travel: number; breakBefore: number };
   /** Сколько файлов в сутки можно загрузить с одного IP (/limit) */
   uploadLimit: number;
   /** Три плитки «Фурсьюты» на главной: фото и подпись (бот: «🏠 На главную», /home). null = подобрать само */
@@ -49,6 +55,13 @@ export function mergeSettings(raw: unknown): Settings {
       if (v === 'live' || v === 'wip') s.pages[k] = v;
     }
   }
+  const mt = r.maintText;
+  if (mt && typeof mt === 'object') s.maintText = { ru: String(mt.ru ?? '').slice(0, 200), en: String(mt.en ?? '').slice(0, 200) };
+  if (Array.isArray(r.order)) {
+    const keys = pages.map((p) => p.key);
+    const seen = r.order.filter((k, i, a): k is PageKey => keys.includes(k as PageKey) && a.indexOf(k) === i);
+    s.order = [...seen, ...keys.filter((k) => !seen.includes(k))];
+  }
   if (r.now && typeof r.now === 'object') {
     if (typeof r.now.ru === 'string' && r.now.ru.trim()) s.now.ru = r.now.ru;
     if (typeof r.now.en === 'string' && r.now.en.trim()) s.now.en = r.now.en;
@@ -70,6 +83,12 @@ export function mergeSettings(raw: unknown): Settings {
       cover: typeof v.cover === 'string' && /^[a-z0-9]{6,20}\.(jpg|png|webp|gif)$/.test(v.cover) ? v.cover : null,
     };
   }
+  const ro = r.routine;
+  const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (ro && typeof ro === 'object' && ro.sleep && hm.test(String(ro.sleep.from)) && hm.test(String(ro.sleep.to))) {
+    const n = (v: unknown, max: number) => (typeof v === 'number' && v >= 0 && v <= max ? Math.round(v) : 0);
+    s.routine = { sleep: { from: ro.sleep.from, to: ro.sleep.to }, travel: n(ro.travel, 240), breakBefore: n(ro.breakBefore, 120) };
+  }
   const m = r.manual;
   if (m && typeof m === 'object' && typeof m.ru === 'string' && typeof m.en === 'string') {
     s.manual = { ru: m.ru, en: m.en, until: typeof m.until === 'string' ? m.until : null };
@@ -78,3 +97,9 @@ export function mergeSettings(raw: unknown): Settings {
 }
 
 export const pageKeys = pages.map((p) => p.key);
+
+/** Страницы в порядке меню из настроек */
+export const orderedPages = (st?: Pick<Settings, 'order'> | null) => {
+  if (!st?.order) return pages;
+  return [...pages].sort((a, b) => st.order!.indexOf(a.key) - st.order!.indexOf(b.key));
+};

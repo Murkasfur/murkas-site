@@ -1,10 +1,12 @@
 ---
-// Главная: статус «Сейчас», плитки «Фурсьюты», картинка в «Привет, это», трек «Мой вайб».
+// Главная, как в макете Figma: статус «Сейчас» (расписание или вручную), расписание пар
+// с распорядком, картинка в «Привет, это», три фото на главной и трек «Мой вайб».
 // Всё это раньше было в боте: /now, /default, /home, /hero, /vibe.
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import Icon from '../../components/Icon.astro';
-import { loadSettings, saveSettings, patchSettings, handlePost, str, file, putImage, dropImage, fmtDateTime, stripId3, torontoToUtc } from '../../lib/admin/kit';
+import { loadSettings, saveSettings, patchSettings, handlePost, str, file, putImage, dropImage, stripId3, torontoToUtc, torontoToday } from '../../lib/admin/kit';
+import { terms, routine } from '../../data/schedule';
 import { currentNow, SOURCE_RU } from '../../lib/admin/now';
 import { mediaUrl } from '../../lib/media';
 import { sniffAudio, shortId } from '../../lib/media-core';
@@ -12,8 +14,7 @@ import { sniffAudio, shortId } from '../../lib/media-core';
 export const prerender = false;
 
 const DURATIONS: [string, string, number][] = [
-  ['30m', '30 минут', 30 * 60e3], ['1h', '1 час', 3600e3], ['2h', '2 часа', 2 * 3600e3], ['4h', '4 часа', 4 * 3600e3],
-  ['1d', 'До завтра (сутки)', 864e5], ['3d', '3 дня', 3 * 864e5], ['inf', 'Пока не сниму', 0],
+  ['1h', '1 час', 3600e3], ['3h', '3 часа', 3 * 3600e3], ['morning', 'До утра', -1], ['inf', 'Пока не верну', 0],
 ];
 const pair = (f: FormData, a: string, b: string, max = 120) => {
   const ru = str(f, a, max);
@@ -44,6 +45,14 @@ const res = await handlePost(Astro, {
       const t = torontoToUtc(custom);
       if (Number.isNaN(t) || t < Date.now()) return { ok: false, text: 'Время окончания уже прошло' };
       until = new Date(t).toISOString();
+    } else if (d && d[0] === 'morning') {
+      // до конца сна по распорядку: завтра утром (или сегодня, если ещё ночь)
+      const s = await loadSettings();
+      const wake = s.routine?.sleep.to ?? routine.sleep.to;
+      const today = torontoToday();
+      let t = torontoToUtc(`${today}T${wake}`);
+      if (t <= Date.now()) t = torontoToUtc(`${new Date(Date.parse(today) + 864e5).toISOString().slice(0, 10)}T${wake}`);
+      until = new Date(t).toISOString();
     } else if (d && d[2]) until = new Date(Date.now() + d[2]).toISOString();
     await patchSettings((s) => (s.manual = { ...p, until }));
     return 'Статус поставлен, на сайте в течение минуты';
@@ -57,6 +66,18 @@ const res = await handlePost(Astro, {
     if (!p) return { ok: false, text: 'Пустой статус' };
     await patchSettings((s) => (s.now = p));
     return 'Статус по умолчанию сохранён';
+  },
+  async routine(f) {
+    const hm = /^([01]?\d|2[0-3]):[0-5]\d$/;
+    const sleep = (str(f, 'sleep', 20) ?? '').split(/\s*[-–—]\s*/);
+    if (sleep.length !== 2 || !sleep.every((x) => hm.test(x))) return { ok: false, text: 'Сон как 01:00 - 08:00' };
+    const mins = (k: string) => Number((str(f, k, 10) ?? '').replace(/\D/g, ''));
+    const travel = mins('travel');
+    const brk = mins('break');
+    if (!(travel >= 0 && travel <= 240) || !(brk >= 0 && brk <= 120)) return { ok: false, text: 'Дорога до 240 минут, перемена до 120' };
+    const pad = (x: string) => x.padStart(5, '0');
+    await patchSettings((s) => (s.routine = { sleep: { from: pad(sleep[0]), to: pad(sleep[1]) }, travel, breakBefore: brk }));
+    return 'Распорядок сохранён';
   },
   slot0: (f) => setSlot(f, 0),
   slot1: (f) => setSlot(f, 1),
@@ -151,179 +172,212 @@ if (res) return res;
 
 const s = await loadSettings();
 const { now } = await currentNow(s);
-const { results: photos } = await env.DB.prepare(
-  `SELECT m.id, m.r2_key, m.caption_ru, e.title_ru AS ev FROM media m LEFT JOIN events e ON e.id = m.event_id
-   WHERE m.kind = 'photo' AND m.status = 'published' AND m.r2_key IS NOT NULL
-   ORDER BY m.pinned DESC, coalesce(m.published_at, m.uploaded_at) DESC LIMIT 36`,
-).all<{ id: string; r2_key: string; caption_ru: string | null; ev: string | null }>();
-const keyOf = new Map(photos.map((p) => [p.id, p.r2_key]));
-const slotThumb = async (id: string) =>
-  keyOf.get(id) ?? (await env.DB.prepare(`SELECT r2_key FROM media WHERE id = ?`).bind(id).first<string>('r2_key'));
-const slots = await Promise.all(s.home.map(async (x) => (x ? { ...x, key: await slotThumb(x.id) } : null)));
+const slotKey = async (id: string) => env.DB.prepare(`SELECT r2_key FROM media WHERE id = ?`).bind(id).first<string>('r2_key');
+const slots = await Promise.all(s.home.map(async (x) => (x ? { ...x, key: await slotKey(x.id) } : null)));
+const filled = slots.filter(Boolean).length;
+const r = { ...routine, ...(s.routine ?? {}) };
+const sleep = s.routine?.sleep ?? routine.sleep;
+
+// «до 08:00» в зелёной плашке
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { timeZone: 'America/Toronto', hour: '2-digit', minute: '2-digit' });
+const until = now.source === 'manual' ? (s.manual?.until ? `до ${hhmm(s.manual.until)}` : 'пока не вернёшь') : now.source === 'sleep' ? `до ${sleep.to}` : '';
+// какой семестр показать: идущий, иначе ближайший следующий
+const today = torontoToday();
+const tq = Astro.url.searchParams.get('term');
+const term = terms.find((t) => t.name === tq) ?? terms.find((t) => today <= t.end) ?? terms[terms.length - 1];
+const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт'];
+const hh = (x: string) => x.replace(/^0?(\d+):00$/, '$1').replace(/^0(\d)/, '$1');
+const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const day = (iso: string) => `${+iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}`;
+const manualDur = s.manual ? (s.manual.until ? null : 'inf') : null;
 ---
 
-<AdminLayout title="Главная" active="home" subtitle="Что видно на главной странице сайта">
-  <section class="adm-cols">
-    <div class="adm-card">
-      <div class="adm-card__head"><h2 class="md-title-medium">Статус «Сейчас»</h2></div>
-      <div>
-        <p class="md-title-large">{now.ru}</p>
-        <p class="md-body-medium adm-muted">{now.en} · источник: {SOURCE_RU[now.source]}</p>
-      </div>
-      {
-        s.manual && (
-          <form method="post" class="adm-actions">
-            <span class="adm-pill is-warn">Ручной {s.manual.until ? `до ${fmtDateTime(s.manual.until)}` : 'без срока'}</span>
-            <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="auto"><Icon name="refresh" size={18} />Вернуть расписание</button>
+<AdminLayout title="Главная" active="home" subtitle="Всё, что живёт на главной: «Сейчас», «Привет, это», фото и «Мой вайб».">
+  <a slot="actions" class="md-btn md-btn--outlined" href="/" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Открыть главную</a>
+
+  <div class="adm-split hm">
+    <div class="adm-form" style="gap:16px;min-width:0">
+      <section class="adm-card" style="gap:16px">
+        <div class="adm-card__head">
+          <h2>Статус «Сейчас»</h2>
+          <form method="post" class="adm-chips">
+            <button class:list={['adm-chip', { 'is-active': !s.manual }]} name="_action" value="auto">По расписанию</button>
+            <a class:list={['adm-chip', { 'is-active': !!s.manual }]} href="#manual-ru">Вручную</a>
           </form>
-        )
-      }
-      <form method="post" class="adm-form">
-        <input type="hidden" name="_action" value="manual" />
-        <div class="adm-fields">
-          <label class="adm-field"><span>По-русски</span><input class="adm-input" name="ru" maxlength="120" required placeholder="Гуляю" value={s.manual?.ru ?? ''} /></label>
-          <label class="adm-field"><span>English</span><input class="adm-input" name="en" maxlength="120" placeholder="Walking" value={s.manual?.en ?? ''} /></label>
         </div>
-        <div class="adm-fields">
-          <label class="adm-field"><span>На сколько</span>
-            <select name="dur">{DURATIONS.map(([k, l]) => <option value={k} selected={k === '2h'}>{l}</option>)}</select>
-          </label>
-          <label class="adm-field"><span>Или до (время Торонто)</span><input class="adm-input" type="datetime-local" name="until_at" /></label>
+        <div class="hm-now">
+          <span>
+            <small>Сейчас на сайте</small>
+            <b>{now.ru}</b>
+          </span>
+          {until && <span class="hm-now__until">{until}</span>}
         </div>
-        <div class="adm-actions"><button class="md-btn md-btn--filled">Поставить свой статус</button></div>
-      </form>
-      <details class="adm-more">
-        <summary>Статус по умолчанию: {s.now.ru}</summary>
-        <form method="post" class="adm-form">
-          <input type="hidden" name="_action" value="default" />
-          <p class="md-body-small adm-muted">Виден, когда нет пар, ивентов, сна и ручного статуса.</p>
-          <div class="adm-fields">
-            <label class="adm-field"><span>По-русски</span><input class="adm-input" name="ru" maxlength="120" required value={s.now.ru} /></label>
-            <label class="adm-field"><span>English</span><input class="adm-input" name="en" maxlength="120" value={s.now.en} /></label>
+        <form method="post" class="adm-form" style="gap:12px">
+          <input type="hidden" name="_action" value="manual" />
+          <span class="adm-sub">Свой статус на время</span>
+          <div class="adm-fields adm-fields--2">
+            <label class="adm-field"><span>RU</span><input class="adm-input" id="manual-ru" name="ru" maxlength="120" required placeholder="Еду на мит" value={s.manual?.ru ?? ''} /></label>
+            <label class="adm-field"><span>EN</span><input class="adm-input" name="en" maxlength="120" placeholder="Heading to a meet" value={s.manual?.en ?? ''} /></label>
           </div>
-          <div class="adm-actions"><button class="md-btn md-btn--tonal">Сохранить</button></div>
+          <div class="adm-chips">
+            <span class="adm-sub" style="margin-right:4px">На сколько</span>
+            {DURATIONS.map(([k, l]) => (
+              <button class:list={['adm-chip', { 'is-active': manualDur === k }]} name="dur" value={k}>{l}</button>
+            ))}
+          </div>
         </form>
-      </details>
+        <form method="post" class="adm-fields adm-fields--2" data-autosave>
+          <input type="hidden" name="_action" value="default" />
+          <label class="adm-field"><span>По умолчанию RU</span><input class="adm-input" name="ru" maxlength="120" required value={s.now.ru} /></label>
+          <label class="adm-field"><span>По умолчанию EN</span><input class="adm-input" name="en" maxlength="120" value={s.now.en} /></label>
+        </form>
+      </section>
+
+      <section class="adm-card" style="gap:14px">
+        <div class="adm-card__head">
+          <h2>Расписание пар</h2>
+          <nav class="adm-chips">
+            {terms.map((t) => <a class:list={['adm-chip', { 'is-active': t === term }]} href={`?term=${encodeURIComponent(t.name)}`}>{t.name}</a>)}
+          </nav>
+        </div>
+        <span class="adm-sub">{day(term.start)} - {day(term.end)} {term.end.slice(0, 4)} • статус сам ставит «На паре», «В дороге» и «На перемене»</span>
+        <div class="hm-days">
+          {DAYS.map((d, i) => {
+            const cls = term.classes.filter((c) => c.day === i + 1).sort((a, b) => a.start.localeCompare(b.start));
+            return (
+              <>
+                <b>{d}</b>
+                <span class="hm-classes">
+                  {cls.length ? cls.map((c) => <span class="hm-class" title={c.online ? 'Онлайн, без дороги' : ''}><i>{hh(c.start)}-{hh(c.end)}</i> {c.name}</span>) : <span class="adm-sub">пар нет</span>}
+                </span>
+              </>
+            );
+          })}
+        </div>
+        <form method="post" class="adm-fields hm-routine" data-autosave>
+          <input type="hidden" name="_action" value="routine" />
+          <label class="adm-field"><span>Сон</span><input class="adm-input" name="sleep" maxlength="20" value={`${sleep.from} - ${sleep.to}`} /></label>
+          <label class="adm-field"><span>Дорога</span><input class="adm-input" name="travel" maxlength="10" value={`${r.travel} мин`} /></label>
+          <label class="adm-field"><span>Перемена</span><input class="adm-input" name="break" maxlength="10" value={`${r.breakBefore} мин`} /></label>
+        </form>
+      </section>
     </div>
 
-    <div class="adm-card">
-      <div class="adm-card__head"><h2 class="md-title-medium">Мой вайб</h2></div>
-      {
-        s.vibe ? (
-          <>
-            <div class="adm-row">
-              {s.vibe.cover ? <img class="adm-thumb" src={mediaUrl(`media/${s.vibe.cover}`, 400)} alt="" /> : <span class="adm-thumb" />}
-              <div class="adm-row__main">
-                <span class="md-body-large">{s.vibe.title || 'Без названия'}</span>
-                <span class="md-body-small adm-muted">{s.vibe.artist || 'Исполнитель не указан'}</span>
-              </div>
-            </div>
-            <audio controls preload="none" src={`/audio/${s.vibe.audio}`} style="width:100%" />
-            <form method="post" class="adm-form" enctype="multipart/form-data">
-              <input type="hidden" name="_action" value="vibeText" />
-              <div class="adm-fields">
+    <aside class="adm-form" style="gap:16px">
+      <section class="adm-card" style="gap:16px">
+        <h2>Картинка в «Привет, это»</h2>
+        {s.hero ? <img class="hm-hero" src={mediaUrl(`media/${s.hero}`, 800)} alt="" /> : <span class="hm-hero adm-ph adm-ph--pink"><Icon name="pets" size={36} /></span>}
+        <form method="post" enctype="multipart/form-data" class="adm-actions">
+          <a class="md-btn md-btn--outlined" href="/admin/media?tab=photo"><Icon name="image" size={20} />Выбрать из медиа</a>
+          <label class="md-btn md-btn--text adm-filebtn" title="Загрузить свою картинку">
+            Загрузить
+            <input type="file" name="image" accept="image/*" data-autosubmit />
+          </label>
+          <input type="hidden" name="_action" value="hero" />
+          {s.hero && <button class="md-btn md-btn--text" name="_action" value="heroClear" formnovalidate>Убрать</button>}
+        </form>
+      </section>
+
+      <section class="adm-card" style="gap:16px">
+        <div class="adm-card__head">
+          <h2>Фото на главной</h2>
+          <span class="adm-sub">{filled} из 3</span>
+        </div>
+        <div class="hm-slots">
+          {slots.map((x, i) =>
+            x ? (
+              <form method="post" class="hm-slot" data-autosave>
+                <input type="hidden" name="_action" value="slotText" />
+                <input type="hidden" name="slot" value={i} />
+                <span class="hm-slot__img">
+                  {x.key ? <img src={mediaUrl(x.key, 400)} alt="" /> : <span class="adm-ph"><Icon name="image" /></span>}
+                  <button class="hm-slot__x" name="_action" value="slotClear" title="Освободить плитку"><Icon name="close" size={16} /></button>
+                </span>
+                <input class="hm-slot__cap" name="ru" maxlength="80" value={x.ru} placeholder="Подпись" aria-label="Подпись RU" />
+                <input type="hidden" name="en" value={x.en} />
+              </form>
+            ) : (
+              <a class="hm-slot" href="/admin/media?tab=photo" title="Выбрать фото в «Медиа» → «На главную»">
+                <span class="hm-slot__img hm-slot__img--empty"><Icon name="image" /></span>
+                <span class="adm-sub">Пусто, подберётся само</span>
+              </a>
+            ),
+          )}
+        </div>
+      </section>
+
+      <section class="adm-card" style="gap:16px">
+        <h2>Мой вайб</h2>
+        <div class="hm-track">
+          {s.vibe?.cover ? <img class="adm-thumb" src={mediaUrl(`media/${s.vibe.cover}`, 400)} alt="" /> : <span class="adm-thumb"><Icon name="music_note" /></span>}
+          <span class="adm-row__main">
+            <b>{s.vibe ? s.vibe.title || 'Без названия' : 'Трек не выбран'}</b>
+            <small>{s.vibe ? s.vibe.artist || 'Исполнитель не указан' : 'MP3 до 30 МБ, обложка по желанию'}</small>
+          </span>
+        </div>
+        {s.vibe && <audio controls preload="none" src={`/audio/${s.vibe.audio}`} style="width:100%" />}
+        <form method="post" enctype="multipart/form-data" class="adm-actions">
+          <input type="hidden" name="_action" value="vibeAudio" />
+          <label class="md-btn md-btn--filled adm-filebtn">
+            <Icon name="upload" size={20} />{s.vibe ? 'Заменить трек' : 'Загрузить трек'}
+            <input type="file" name="audio" accept="audio/*" data-autosubmit />
+          </label>
+          {s.vibe && <button class="md-btn md-btn--text" name="_action" value="vibeClear" data-confirm="Убрать трек с главной?">Убрать</button>}
+        </form>
+        {
+          s.vibe && (
+            <details class="adm-more">
+              <summary>Название, исполнитель, обложка</summary>
+              <form method="post" class="adm-form" enctype="multipart/form-data">
+                <input type="hidden" name="_action" value="vibeText" />
                 <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="100" value={s.vibe.title} /></label>
                 <label class="adm-field"><span>Исполнитель</span><input class="adm-input" name="artist" maxlength="100" value={s.vibe.artist} /></label>
-              </div>
-              <label class="adm-field"><span>Новая обложка</span><input type="file" name="cover" accept="image/*" /></label>
-              <div class="adm-actions">
-                <button class="md-btn md-btn--tonal">Сохранить</button>
-                {s.vibe.cover && <button class="md-btn md-btn--text" name="_action" value="vibeCoverClear">Стандартная обложка</button>}
-                <button class="md-btn md-btn--outlined md-btn--danger" name="_action" value="vibeClear" data-confirm="Убрать трек с главной?">Убрать трек</button>
-              </div>
-            </form>
-          </>
-        ) : (
-          <p class="md-body-medium adm-muted">Трека нет, диск крутится без звука.</p>
-        )
-      }
-      <details class="adm-more" open={!s.vibe}>
-        <summary>{s.vibe ? 'Заменить трек' : 'Загрузить трек'}</summary>
-        <form method="post" class="adm-form" enctype="multipart/form-data">
-          <input type="hidden" name="_action" value="vibeAudio" />
-          <label class="adm-field"><span>Аудиофайл (MP3, M4A, OGG, FLAC, WAV)</span><input type="file" name="audio" accept="audio/*" required /></label>
-          <div class="adm-fields">
-            <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="100" placeholder="Возьмётся из имени файла" /></label>
-            <label class="adm-field"><span>Исполнитель</span><input class="adm-input" name="artist" maxlength="100" /></label>
-          </div>
-          <small class="md-body-small adm-muted">Только то, на что есть права: свои записи или с разрешения автора.</small>
-          <div class="adm-actions"><button class="md-btn md-btn--filled">Загрузить</button></div>
-        </form>
-      </details>
-    </div>
-
-    <div class="adm-card">
-      <div class="adm-card__head"><h2 class="md-title-medium">«Привет, это»</h2></div>
-      {s.hero ? <img class="adm-preview" src={mediaUrl(`media/${s.hero}`, 800)} alt="" /> : <p class="md-body-medium adm-muted">Картинки нет, стоит зелёная заглушка.</p>}
-      <form method="post" class="adm-form" enctype="multipart/form-data">
-        <input type="hidden" name="_action" value="hero" />
-        <label class="adm-field"><span>Загрузить свою</span><input type="file" name="image" accept="image/*" required /></label>
-        <div class="adm-actions">
-          <button class="md-btn md-btn--tonal">Поставить</button>
-          {s.hero && <button class="md-btn md-btn--text" name="_action" value="heroClear" formnovalidate>Убрать</button>}
-        </div>
-        <small class="md-body-small adm-muted">Или выбери фото из галереи ниже: кнопка «Привет».</small>
-      </form>
-    </div>
-  </section>
-
-  <section class="adm-card">
-    <div class="adm-card__head">
-      <h2 class="md-title-medium">Плитки «Фурсьюты»</h2>
-      <span class="md-body-small adm-muted">Пустая плитка подбирается сама: закреплённое или свежее фото</span>
-    </div>
-    <div class="adm-grid">
-      {
-        slots.map((x, i) => (
-          <div class="adm-tile">
-            {x?.key ? <img class="adm-tile__img" src={mediaUrl(x.key, 400)} alt="" /> : <div class="adm-tile__img" />}
-            <div class="adm-tile__meta">
-              <span class="md-title-small">Плитка {i + 1}</span>
-              {x ? (
-                <form method="post" class="adm-form">
-                  <input type="hidden" name="_action" value="slotText" />
-                  <input type="hidden" name="slot" value={i} />
-                  <input class="adm-input" name="ru" maxlength="80" placeholder="Подпись" value={x.ru} />
-                  <input class="adm-input" name="en" maxlength="80" placeholder="Caption" value={x.en} />
-                  <div class="adm-actions">
-                    <button class="md-btn md-btn--tonal md-btn--sm">Сохранить</button>
-                    <button class="md-btn md-btn--text md-btn--sm" name="_action" value="slotClear">Освободить</button>
-                  </div>
-                </form>
-              ) : (
-                <span class="md-body-small adm-muted">Само</span>
-              )}
-            </div>
-          </div>
-        ))
-      }
-    </div>
-  </section>
-
-  <section class="adm-card">
-    <div class="adm-card__head">
-      <h2 class="md-title-medium">Фото из галереи</h2>
-      <span class="md-body-small adm-muted">Закреплённые и свежие</span>
-    </div>
-    <div class="adm-media">
-      {
-        photos.map((p) => (
-          <form method="post" class="adm-tile">
-            <input type="hidden" name="id" value={p.id} />
-            <img class="adm-tile__img" src={mediaUrl(p.r2_key, 400)} alt="" loading="lazy" />
-            <span class="md-body-small adm-muted adm-tile__meta">{p.caption_ru ?? p.ev ?? 'Без подписи'}</span>
-            <div class="adm-tile__tools">
-              {[0, 1, 2].map((i) => (
-                <button class="md-btn md-btn--outlined md-btn--sm" name="_action" value={`slot${i}`} title={`В плитку ${i + 1}`}>
-                  {i + 1}
-                </button>
-              ))}
-              <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="hero">Привет</button>
-            </div>
-          </form>
-        ))
-      }
-      {!photos.length && <div class="adm-empty md-body-medium">Опубликованных фото пока нет</div>}
-    </div>
-  </section>
+                <label class="adm-field"><span>Обложка</span><input class="adm-input" type="file" name="cover" accept="image/*" /></label>
+                <div class="adm-actions adm-actions--end">
+                  {s.vibe.cover && <button class="md-btn md-btn--text" name="_action" value="vibeCoverClear">Стандартная обложка</button>}
+                  <button class="md-btn md-btn--filled">Сохранить</button>
+                </div>
+              </form>
+            </details>
+          )
+        }
+        <span class="adm-sub">Только то, на что есть права: свои записи или с разрешения автора.</span>
+      </section>
+      <p class="adm-sub" style="text-align:right">Изменения сразу видны на сайте</p>
+    </aside>
+  </div>
 </AdminLayout>
+
+<style>
+  .hm-now { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 12px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .hm-now > span:first-child { display: grid; gap: 4px; flex: 1; }
+  .hm-now small { font: 500 12px/16px var(--font-plain); opacity: 0.9; }
+  .hm-now b { font: 500 14px/20px var(--font-plain); }
+  .hm-now__until { font: 400 14px/20px var(--font-plain); }
+  .hm-days { display: grid; grid-template-columns: 36px 1fr; gap: 10px 0; align-items: center; }
+  .hm-days > b { font: 500 14px/20px var(--font-plain); }
+  .hm-classes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hm-class { display: inline-flex; gap: 6px; height: 28px; align-items: center; padding: 0 10px; border-radius: 8px; background: var(--md-surface-container-high); font: 500 13px/16px var(--font-plain); }
+  .hm-class i { font-style: normal; color: var(--md-on-surface-variant); }
+  .hm-routine { grid-template-columns: repeat(3, 1fr); }
+  .hm-hero { display: grid; place-items: center; width: 100%; aspect-ratio: 378 / 200; border-radius: 16px; object-fit: cover; }
+  .hm-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .hm-slot { display: grid; gap: 6px; align-content: start; text-decoration: none; }
+  .hm-slot__img { position: relative; display: grid; place-items: center; aspect-ratio: 119 / 110; border-radius: 12px; overflow: hidden; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
+  .hm-slot__img img { width: 100%; height: 100%; object-fit: cover; }
+  .hm-slot__img--empty { background: none; border: 1px dashed var(--md-outline-variant); }
+  .hm-slot__x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 12px; background: rgb(0 0 0 / 0.5); color: #fff; cursor: pointer; }
+  .hm-slot__cap { border: 0; background: none; padding: 0; font: 500 12px/16px var(--font-plain); color: var(--md-on-surface); min-width: 0; }
+  .hm-slot__cap:focus { outline: 1px solid var(--md-primary); border-radius: 4px; }
+  .hm-track { display: flex; align-items: center; gap: 12px; }
+  @media (max-width: 600px) {
+    .hm-routine { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+
+<script>
+  // поля распорядка, «по умолчанию» и подписи плиток - сохраняются, когда уходишь из поля
+  document.querySelectorAll<HTMLFormElement>('[data-autosave]').forEach((f) => f.addEventListener('change', () => f.requestSubmit()));
+  // выбор файла сразу отправляет форму
+  document.querySelectorAll<HTMLInputElement>('[data-autosubmit]').forEach((i) => i.addEventListener('change', () => i.files?.length && i.form?.requestSubmit()));
+</script>

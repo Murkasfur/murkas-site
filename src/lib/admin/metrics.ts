@@ -144,3 +144,40 @@ export function cfSeries(b: Bucket[], days: { day: string; views: number; visits
     { key: 'pageviews', label: 'Просмотры страниц', values: p, total: p.reduce((a, n) => a + n, 0), prev: null },
   ];
 }
+
+/** Дополнительные срезы Web Analytics. Каждый запрос отдельно: если Cloudflare не знает поле, падает только он */
+export async function cfExtra(from: string, to: string) {
+  const min = iso(addDays(new Date(), -180));
+  const f = { AND: [{ date_geq: from < min ? min : from, date_leq: to }, { siteTag: vars.CF_SITE_TAG }, { bot: 0 }] };
+  const one = async <K extends string>(dim: K, extra: Record<string, unknown> = {}, limit = 6) => {
+    try {
+      const q = `query($a: string!, $f: AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject!) {
+        viewer { accounts(filter: { accountTag: $a }) { g: rumPageloadEventsAdaptiveGroups(limit: ${limit}, filter: $f, orderBy: [sum_visits_DESC]) { count sum { visits } dimensions { ${dim} } } } } }`;
+      const d = await gql<{ viewer: { accounts: { g: Group[] }[] } }>(q, { a: vars.CF_ACCOUNT_ID, f: { AND: [...f.AND, extra] } });
+      return d.viewer.accounts[0].g.map((g) => ({ k: g.dimensions[dim], n: g.sum.visits, views: g.count }));
+    } catch {
+      return null;
+    }
+  };
+  const [devices, portfolio] = await Promise.all([one('deviceType'), one('date', { requestPath_like: '/portfolio%' }, 1000)]);
+  return { devices, portfolio: portfolio ? portfolio.reduce((a, x) => a + x.n, 0) : null };
+}
+
+/** Дни, когда выходили посты (для точек под графиком и подсказки) */
+export async function postDays(from: string, to: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT date(published_at) AS day, coalesce(text_ru, text_en, '') AS text FROM posts WHERE published_at IS NOT NULL AND date(published_at) BETWEEN ? AND ? ORDER BY published_at`,
+  ).bind(from, to).all<{ day: string; text: string }>();
+  return results;
+}
+
+/** Посты за период: просмотры на сайте и переходы по их ссылкам go/ */
+export async function postTable(from: string, to: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, coalesce(p.text_ru, p.text_en, '') AS text,
+       coalesce((SELECT sum(n) FROM post_views v WHERE v.post_id = p.id AND v.day BETWEEN ?1 AND ?2), 0) AS site,
+       coalesce((SELECT count(*) FROM link_clicks c JOIN links l ON l.id = c.link_id WHERE l.post_id = p.id AND date(c.at) BETWEEN ?1 AND ?2), 0) AS clicks
+     FROM posts p WHERE p.published_at IS NOT NULL ORDER BY site + clicks DESC, p.published_at DESC LIMIT 8`,
+  ).bind(from, to).all<{ id: string; text: string; site: number; clicks: number }>();
+  return results.filter((r) => r.site || r.clicks);
+}

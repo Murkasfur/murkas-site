@@ -1,9 +1,10 @@
 ---
-// Ссылки: короткие murkas.net/go/<id> со счётчиком переходов и QR для стикеров и бейджей.
+// Ссылки, как в макете Figma: фильтры, список с мини-графиком и кликами за 7 дней,
+// справа выбранная ссылка (?id=): QR, клики, страны, устройства, откуда пришли.
 import { env } from 'cloudflare:workers';
 import qrcode from 'qrcode-generator';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
-import Icon from '../../components/Icon.astro';
+import Icon, { type IconName } from '../../components/Icon.astro';
 import { handlePost, str, oneOf } from '../../lib/admin/kit';
 import { LINK_ID, type LinkRow } from '../../lib/links';
 import { shortId } from '../../lib/media-core';
@@ -12,6 +13,8 @@ export const prerender = false;
 
 const SITE = 'https://murkas.net';
 const RESERVED = new Set(['admin', 'api', 'media', 'go']);
+const KINDS = [['profile', 'Профиль'], ['qr', 'QR'], ['', 'Другое']] as const;
+const kindOf = (f: FormData) => oneOf(str(f, 'kind', 10), ['profile', 'qr'] as const);
 
 const res = await handlePost(Astro, {
   async create(f) {
@@ -21,13 +24,13 @@ const res = await handlePost(Astro, {
     if (id && (!LINK_ID.test(id) || RESERVED.has(id))) return { ok: false, text: 'Адрес: латиница, цифры и дефис, до 40 знаков' };
     if (!id) id = shortId(5);
     if (await env.DB.prepare(`SELECT id FROM links WHERE id = ?`).bind(id).first()) return { ok: false, text: `murkas.net/go/${id} уже занят` };
-    await env.DB.prepare(`INSERT INTO links (id, target, title) VALUES (?, ?, ?)`).bind(id, target, str(f, 'title', 120)).run();
-    return `Готово: murkas.net/go/${id}`;
+    await env.DB.prepare(`INSERT INTO links (id, target, title, kind) VALUES (?, ?, ?, ?)`).bind(id, target, str(f, 'title', 120), kindOf(f)).run();
+    return { text: `Готово: murkas.net/go/${id}`, to: `/admin/links?id=${id}` };
   },
   async edit(f, id) {
-    const target = str(f, `target_${id}`, 1000);
+    const target = str(f, 'target', 1000);
     if (!target || !/^https:\/\/\S+$/.test(target)) return { ok: false, text: 'Ссылка должна начинаться с https://' };
-    await env.DB.prepare(`UPDATE links SET target = ?, title = ? WHERE id = ?`).bind(target, str(f, `title_${id}`, 120), id).run();
+    await env.DB.prepare(`UPDATE links SET target = ?, title = ?, kind = ? WHERE id = ?`).bind(target, str(f, 'title', 120), kindOf(f), id).run();
     return 'Сохранило. Старые QR и стикеры теперь ведут туда же';
   },
   async archive(_f, id) {
@@ -36,154 +39,260 @@ const res = await handlePost(Astro, {
   },
   async delete(_f, id) {
     await env.DB.batch([env.DB.prepare(`DELETE FROM link_clicks WHERE link_id = ?`).bind(id), env.DB.prepare(`DELETE FROM links WHERE id = ?`).bind(id)]);
-    return 'Ссылка удалена вместе со статистикой';
+    return { text: 'Ссылка удалена вместе со статистикой', to: '/admin/links' };
   },
 });
 if (res) return res;
 
-const tab = oneOf(Astro.url.searchParams.get('tab'), ['active', 'archived'] as const) ?? 'active';
-const { results: links } = await env.DB.prepare(`SELECT * FROM links WHERE archived = ? ORDER BY created_at DESC`).bind(tab === 'archived' ? 1 : 0).all<LinkRow>();
-const { results: recent } = await env.DB.prepare(
-  `SELECT link_id, sum(at >= datetime('now', '-7 days')) AS d7, sum(at >= datetime('now', '-30 days')) AS d30 FROM link_clicks GROUP BY link_id`,
-).all<{ link_id: string; d7: number; d30: number }>();
-const r = (id: string) => recent.find((x) => x.link_id === id) ?? { d7: 0, d30: 0 };
-// по дням за 30 дней - для мини-графика
+const sp = Astro.url.searchParams;
+const tab = oneOf(sp.get('tab'), ['profile', 'qr', 'post', 'archived'] as const);
+const { results: all } = await env.DB.prepare(`SELECT * FROM links ORDER BY created_at DESC`).all<LinkRow>();
+const live = all.filter((l) => !l.archived);
+const isPost = (l: LinkRow) => !!l.post_id;
+const list = tab === 'archived' ? all.filter((l) => l.archived) : tab === 'post' ? live.filter(isPost) : tab ? live.filter((l) => l.kind === tab && !isPost(l)) : live;
+const count = { all: live.length, profile: live.filter((l) => l.kind === 'profile' && !isPost(l)).length, qr: live.filter((l) => l.kind === 'qr' && !isPost(l)).length, post: live.filter(isPost).length };
+
+// клики по дням за 14 дней + прошлая неделя для сравнения
 const { results: daily } = await env.DB.prepare(
-  `SELECT link_id, date(at) AS day, count(*) AS n FROM link_clicks WHERE at >= datetime('now', '-30 days') GROUP BY link_id, day`,
+  `SELECT link_id, date(at) AS day, count(*) AS n FROM link_clicks WHERE at >= datetime('now', '-14 days') GROUP BY link_id, day`,
 ).all<{ link_id: string; day: string; n: number }>();
-const days = [...Array(30)].map((_, i) => new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10));
-const spark = (id: string) => {
-  const v = days.map((d) => daily.find((x) => x.link_id === id && x.day === d)?.n ?? 0);
+const days = [...Array(14)].map((_, i) => new Date(Date.now() - (13 - i) * 864e5).toISOString().slice(0, 10));
+const series = (id: string) => days.map((d) => daily.find((x) => x.link_id === id && x.day === d)?.n ?? 0);
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+const week = (id: string) => sum(series(id).slice(7));
+const bars = (v: number[]) => {
   const max = Math.max(1, ...v);
-  return v.map((n, i) => `<rect x="${i * 4}" y="${24 - (n / max) * 24}" width="3" height="${Math.max(1, (n / max) * 24)}" rx="1"/>`).join('');
+  return v.map((n) => Math.max(8, Math.round((n / max) * 100)));
 };
+
+const isNew = sp.has('new');
+const sel = isNew ? null : all.find((l) => l.id === sp.get('id')) ?? list[0] ?? null;
+const editing = sp.has('edit');
 const top = async (col: 'country' | 'device' | 'referer', id: string) =>
-  (await env.DB.prepare(`SELECT ${col} AS k, count(*) AS n FROM link_clicks WHERE link_id = ? GROUP BY ${col} ORDER BY n DESC LIMIT 5`).bind(id).all<{ k: string | null; n: number }>()).results;
-const details = await Promise.all(links.map(async (l) => ({ id: l.id, country: await top('country', l.id), device: await top('device', l.id), referer: await top('referer', l.id) })));
+  (await env.DB.prepare(`SELECT ${col} AS k, count(*) AS n FROM link_clicks WHERE link_id = ? GROUP BY ${col} ORDER BY n DESC LIMIT 4`).bind(id).all<{ k: string | null; n: number }>()).results;
+const det = sel ? { country: await top('country', sel.id), device: await top('device', sel.id), referer: await top('referer', sel.id) } : null;
+const total = (rows: { n: number }[]) => Math.max(1, sum(rows.map((r) => r.n)));
+const regions = new Intl.DisplayNames(['ru'], { type: 'region' });
+const country = (c: string | null) => {
+  if (!c || c === 'XX' || c === 'T1') return 'Неизвестно';
+  try {
+    return regions.of(c) ?? c;
+  } catch {
+    return c;
+  }
+};
+const DEV: Record<string, string> = { mobile: 'Телефон', desktop: 'Компьютер', tablet: 'Планшет' };
 const qr = (text: string) => {
   const q = qrcode(0, 'M');
   q.addData(text);
   q.make();
-  return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  return q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
 };
-const DEV: Record<string, string> = { mobile: 'телефон', desktop: 'компьютер', tablet: 'планшет' };
-const { results: n } = await env.DB.prepare(`SELECT archived, count(*) AS n FROM links GROUP BY archived`).all<{ archived: number; n: number }>();
+const pretty = (u: string) => u.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '');
+const iconOf = (l: LinkRow): IconName => {
+  const h = pretty(l.target);
+  if (/^(t\.me|telegram)/.test(h)) return 'telegram';
+  if (/tiktok\.com/.test(h)) return 'tiktok';
+  if (/^(x|twitter)\.com/.test(h)) return 'x';
+  if (/bsky\.app/.test(h)) return 'bluesky';
+  if (/instagram\.com/.test(h)) return 'instagram';
+  if (/youtube\.com|youtu\.be/.test(h)) return 'youtube';
+  if (/discord/.test(h)) return 'discord';
+  if (l.kind === 'qr') return 'qr_code';
+  if (/portfolio/.test(h)) return 'work';
+  return 'link';
+};
+const sub = (l: LinkRow) => [l.title, pretty(l.target)].filter(Boolean).join(' → ') + (isPost(l) ? ' • авто' : '');
+const qs = (p: Record<string, string | null>) => {
+  const u = new URLSearchParams();
+  if (tab) u.set('tab', tab);
+  for (const [k, v] of Object.entries(p)) if (v != null) u.set(k, v);
+  return `?${u}`;
+};
+const s7 = sel ? week(sel.id) : 0;
+const prev7 = sel ? sum(series(sel.id).slice(0, 7)) : 0;
+const delta = prev7 ? Math.round(((s7 - prev7) / prev7) * 100) : null;
+const fmt = (n: number) => n.toLocaleString('ru-RU');
 ---
 
-<AdminLayout title="Ссылки" active="links" subtitle="murkas.net/go/… считает переходы: страна, устройство, откуда. IP не храним, боты превью не считаются">
-  <section class="adm-card">
-    <div class="adm-card__head"><h2 class="md-title-medium">Новая ссылка</h2></div>
-    <form method="post" class="adm-form">
-      <input type="hidden" name="_action" value="create" />
-      <div class="adm-fields">
-        <label class="adm-field" style="grid-column:span 2"><span>Куда ведёт</span><input class="adm-input" name="target" type="url" required placeholder="https://t.me/Murkasfur" /></label>
-        <label class="adm-field"><span>Адрес</span><input class="adm-input" name="id" maxlength="40" pattern="[a-z0-9][a-z0-9\-]*" placeholder="Случайный" /><small>murkas.net/go/…</small></label>
-        <label class="adm-field"><span>Подпись для себя</span><input class="adm-input" name="title" maxlength="120" placeholder="Стикер на ноутбук" /></label>
-      </div>
-      <div class="adm-actions"><button class="md-btn md-btn--filled"><Icon name="add" size={18} />Создать</button></div>
-    </form>
-  </section>
+<AdminLayout title="Ссылки" active="links" subtitle="Короткие ссылки murkas.net/go/… считают переходы. Клики от превью мессенджеров отсеиваются.">
+  <a slot="actions" class="md-btn md-btn--filled" href="?new"><Icon name="add" />Новая ссылка</a>
 
   <nav class="adm-tabs">
-    <a class:list={['adm-tab', { 'is-active': tab === 'active' }]} href="?tab=active">Рабочие · {n.find((x) => !x.archived)?.n ?? 0}</a>
-    <a class:list={['adm-tab', { 'is-active': tab === 'archived' }]} href="?tab=archived">В архиве · {n.find((x) => x.archived)?.n ?? 0}</a>
+    <a class:list={['adm-tab', { 'is-active': !tab }]} href="?">Все • {count.all}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'profile' }]} href="?tab=profile">Профили • {count.profile}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'qr' }]} href="?tab=qr">QR • {count.qr}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'post' }]} href="?tab=post">Посты • {count.post}</a>
+    <a class:list={['adm-tab', { 'is-active': tab === 'archived' }]} href="?tab=archived">Архив</a>
   </nav>
 
-  <section class="adm-card">
-    <div class="adm-list">
+  <div class="adm-split">
+    <div class="adm-rows">
       {
-        links.map((l) => {
-          const short = `${SITE}/go/${l.id}`;
-          const d = details.find((x) => x.id === l.id)!;
-          return (
-            <form method="post" class="lk">
-              <div class="adm-row" style="border:0">
-                <div class="adm-row__main">
-                  <span class="md-title-small">murkas.net/go/{l.id}{l.title ? <span class="adm-muted md-body-medium"> · {l.title}</span> : null}</span>
-                  <span class="md-body-small adm-muted">→ {l.target}</span>
-                </div>
-                <svg class="lk__spark" viewBox="0 0 120 24" width="120" height="24" aria-hidden="true" set:html={spark(l.id)} />
-                <div class="adm-row__side">
-                  <span class="adm-pill" title="За 7 дней">7д: {r(l.id).d7}</span>
-                  <span class="adm-pill" title="За 30 дней">30д: {r(l.id).d30}</span>
-                  <span class="adm-pill is-good" title="Всего">{l.clicks}</span>
-                  <button type="button" class="adm-iconbtn" data-copy={short} title="Скопировать"><Icon name="content_copy" size={18} /></button>
-                </div>
-              </div>
-              <details class="adm-more">
-                <summary>QR, статистика, правка</summary>
-                <div class="lk__body">
-                  <div class="lk__qr" data-qr={l.id}>
-                    <Fragment set:html={qr(short)} />
-                    <div class="adm-actions">
-                      <button type="button" class="md-btn md-btn--tonal md-btn--sm" data-svg><Icon name="download" size={16} />SVG</button>
-                      <button type="button" class="md-btn md-btn--tonal md-btn--sm" data-png><Icon name="download" size={16} />PNG</button>
-                    </div>
-                  </div>
-                  <div class="adm-form" style="flex:1">
-                    <div class="adm-fields">
-                      {(['country', 'device', 'referer'] as const).map((k) => (
-                        <div class="adm-field">
-                          <span>{k === 'country' ? 'Страны' : k === 'device' ? 'Устройства' : 'Откуда пришли'}</span>
-                          {d[k].length ? d[k].map((x) => <span class="md-body-medium">{(k === 'device' ? DEV[x.k ?? ''] : x.k) ?? 'напрямую'} · {x.n}</span>) : <span class="md-body-small adm-muted">пока нет</span>}
-                        </div>
-                      ))}
-                    </div>
-                    <div class="adm-fields">
-                      <label class="adm-field"><span>Куда ведёт</span><input class="adm-input" name={`target_${l.id}`} value={l.target} /></label>
-                      <label class="adm-field"><span>Подпись</span><input class="adm-input" name={`title_${l.id}`} value={l.title ?? ''} /></label>
-                    </div>
-                    <div class="adm-actions">
-                      <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value={`edit:${l.id}`}>Сохранить</button>
-                      <button class="md-btn md-btn--text md-btn--sm" name="_action" value={`archive:${l.id}`}>{l.archived ? 'Вернуть из архива' : 'В архив (перестанет работать)'}</button>
-                      <button class="md-btn md-btn--text md-btn--sm md-btn--danger" name="_action" value={`delete:${l.id}`} data-confirm="Удалить ссылку и её статистику? Стикеры с этим QR перестанут работать.">Удалить</button>
-                    </div>
-                  </div>
-                </div>
-              </details>
-            </form>
-          );
-        })
+        list.map((l) => (
+          <a class:list={['adm-item', { 'is-selected': sel?.id === l.id }]} href={qs({ id: l.id })} style="min-height:62px;padding-top:8px;padding-bottom:8px">
+            <span class="adm-ico"><Icon name={iconOf(l)} size={20} /></span>
+            <span class="adm-row__main">
+              <b>murkas.net/go/{l.id}</b>
+              <small>{sub(l)}</small>
+            </span>
+            <span class="adm-bars lk-mini" aria-hidden="true">
+              {bars(series(l.id).slice(7)).map((h) => <i style={`height:${h}%`} />)}
+            </span>
+            <span class="lk-count">
+              <b>{fmt(week(l.id))}</b>
+              <small>за 7 дней</small>
+            </span>
+          </a>
+        ))
       }
-      {!links.length && <div class="adm-empty md-body-medium">Ссылок пока нет</div>}
+      {!list.length && <div class="adm-card adm-empty">Ссылок здесь нет</div>}
     </div>
-  </section>
 
-  <script>
-    document.addEventListener('click', (e) => {
-      const el = e.target as HTMLElement;
-      const copy = el.closest<HTMLElement>('[data-copy]');
-      if (copy) navigator.clipboard.writeText(copy.dataset.copy!).then(() => copy.classList.add('is-on'));
-      const box = el.closest<HTMLElement>('[data-qr]');
-      if (!box) return;
-      const svg = box.querySelector('svg');
-      if (!svg) return;
-      const name = `murkas-go-${box.dataset.qr}`;
-      const src = new XMLSerializer().serializeToString(svg);
-      const save = (href: string, ext: string) => Object.assign(document.createElement('a'), { href, download: `${name}.${ext}` }).click();
-      if (el.closest('[data-svg]')) save(URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' })), 'svg');
-      if (el.closest('[data-png]')) {
-        const img = new Image();
-        img.onload = () => {
-          const c = Object.assign(document.createElement('canvas'), { width: 1200, height: 1200 });
-          const g = c.getContext('2d')!;
-          g.fillStyle = '#fff';
-          g.fillRect(0, 0, 1200, 1200);
-          g.imageSmoothingEnabled = false;
-          g.drawImage(img, 0, 0, 1200, 1200);
-          save(c.toDataURL('image/png'), 'png');
-        };
-        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`;
-      }
-    });
-  </script>
-  <style is:global>
-    .lk { border-top: 1px solid var(--md-outline-variant); padding: 6px 0 10px; display: grid; gap: 4px; }
-    .lk:first-child { border-top: 0; }
-    .lk__spark { fill: var(--md-primary); flex-shrink: 0; }
-    .lk__body { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
-    .lk__qr { display: grid; gap: 8px; width: 180px; }
-    .lk__qr > svg { width: 180px; height: 180px; background: #fff; border-radius: 12px; }
-    @media (max-width: 900px) { .lk__spark { display: none; } }
-  </style>
+    {
+      (isNew || (sel && editing)) && (
+        <aside class="adm-card">
+          <form method="post" class="adm-form">
+            <input type="hidden" name="_action" value={isNew ? 'create' : `edit:${sel!.id}`} />
+            <h2>{isNew ? 'Новая ссылка' : `murkas.net/go/${sel!.id}`}</h2>
+            <label class="adm-field"><span>Куда ведёт</span><input class="adm-input" name="target" type="url" required value={sel && !isNew ? sel.target : ''} placeholder="https://t.me/Murkasfur" /></label>
+            {isNew && (
+              <label class="adm-field"><span>Адрес</span><input class="adm-input" name="id" maxlength="40" pattern="[a-z0-9][a-z0-9\-]*" placeholder="Пусто = случайный" /><small>murkas.net/go/…</small></label>
+            )}
+            <label class="adm-field"><span>Подпись для себя</span><input class="adm-input" name="title" maxlength="120" value={sel && !isNew ? sel.title ?? '' : ''} placeholder="QR на стикерах, декабрь" /></label>
+            <div class="lk-group">
+              <span class="adm-sub">Тип</span>
+              <div class="adm-chips">
+                {KINDS.map(([k, v]) => (
+                  <label class="adm-chip"><input type="radio" name="kind" value={k} checked={(sel && !isNew ? sel.kind ?? '' : '') === k} />{v}</label>
+                ))}
+              </div>
+            </div>
+            <div class="adm-actions adm-actions--end">
+              <a class="md-btn md-btn--text" href={isNew ? '?' : qs({ id: sel!.id })}>Отмена</a>
+              <button class="md-btn md-btn--filled">{isNew ? 'Создать' : 'Сохранить'}</button>
+            </div>
+          </form>
+        </aside>
+      )
+    }
+
+    {
+      sel && !isNew && !editing && det && (
+        <aside class="adm-card lk-panel">
+          <div class="adm-card__head" style="align-items:flex-start">
+            <div class="adm-row__main">
+              <b style="font-size:16px;line-height:24px">murkas.net/go/{sel.id}</b>
+              <small>ведёт на {pretty(sel.target)}</small>
+            </div>
+            <span style="display:flex">
+              <button type="button" class="adm-iconbtn" data-copy={`${SITE}/go/${sel.id}`} title="Скопировать"><Icon name="content_copy" /></button>
+              <a class="adm-iconbtn" href={sel.target} target="_blank" rel="noopener" title="Открыть, куда ведёт"><Icon name="open_in_new" /></a>
+            </span>
+          </div>
+          <div class="lk-qr" data-qr={sel.id}>
+            <span class="lk-qr__img" set:html={qr(`${SITE}/go/${sel.id}`)} />
+            <div class="lk-group">
+              <b class="lk-h">QR-код</b>
+              <span class="adm-sub">Для стикеров, бейджей и визиток. Переходы по нему считаются здесь же.</span>
+              <span class="adm-actions">
+                <button type="button" class="md-btn md-btn--outlined" data-svg><Icon name="download" size={20} />Скачать SVG</button>
+                <button type="button" class="adm-link" data-png>PNG</button>
+              </span>
+            </div>
+          </div>
+          <div class="lk-stats">
+            <span><b>{fmt(s7)}</b><small>кликов за 7 дней</small></span>
+            <span><b>{delta == null ? '-' : `${delta > 0 ? '+' : ''}${delta}%`}</b><small>к прошлой неделе</small></span>
+            <span><b>{fmt(sel.clicks)}</b><small>всего</small></span>
+          </div>
+          <div class="adm-bars lk-big" aria-label="Клики по дням за 2 недели">
+            {bars(series(sel.id)).map((h, i) => <i style={`height:${h}%`} title={`${days[i]}: ${series(sel.id)[i]}`} />)}
+          </div>
+          {(
+            [
+              ['Страны', det.country, (k: string | null) => country(k)],
+              ['Устройства', det.device, (k: string | null) => DEV[k ?? ''] ?? 'Другое'],
+              ['Откуда пришли', det.referer, (k: string | null) => k ?? 'Напрямую, из приложений и QR'],
+            ] as const
+          ).map(([title, rows, name]) => (
+            <div class="lk-group">
+              <b class="lk-h">{title}</b>
+              {rows.length ? (
+                rows.map((r) => (
+                  <div class="lk-meter">
+                    <span>{name(r.k)}</span>
+                    <small>{Math.round((r.n / total(rows)) * 100)}%</small>
+                    <span class="adm-meter"><i style={`width:${(r.n / total(rows)) * 100}%`} /></span>
+                  </div>
+                ))
+              ) : (
+                <span class="adm-sub">Пока нет переходов</span>
+              )}
+            </div>
+          ))}
+          <form method="post" class="adm-actions">
+            <a class="md-btn md-btn--text" href={qs({ id: sel.id, edit: '' })}>Изменить</a>
+            <button class="md-btn md-btn--text" name="_action" value={`archive:${sel.id}`}>{sel.archived ? 'Вернуть из архива' : 'В архив'}</button>
+            <button class="md-btn md-btn--text" name="_action" value={`delete:${sel.id}`} data-confirm="Удалить ссылку и её статистику? Стикеры с этим QR перестанут работать." style="margin-left:auto">Удалить</button>
+          </form>
+        </aside>
+      )
+    }
+  </div>
 </AdminLayout>
+
+<style>
+  .lk-mini { width: 76px; height: 24px; gap: 3px; }
+  .lk-count { display: grid; justify-items: end; flex-shrink: 0; min-width: 72px; }
+  .lk-count b { font: 500 14px/20px var(--font-plain); }
+  .lk-count small { font: 500 12px/16px var(--font-plain); color: var(--md-on-surface-variant); }
+  .lk-panel { gap: 20px; }
+  .lk-h { font: 500 14px/20px var(--font-plain); }
+  .lk-group { display: grid; gap: 8px; align-content: start; }
+  .lk-qr { display: flex; gap: 16px; align-items: flex-start; }
+  .lk-qr__img { display: block; flex-shrink: 0; width: 120px; height: 120px; padding: 13px; border-radius: 12px; border: 1px solid var(--md-outline-variant); background: #fff; }
+  .lk-qr__img :global(svg) { width: 100%; height: 100%; display: block; }
+  .lk-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .lk-stats span { display: grid; gap: 2px; }
+  .lk-stats b { font: 400 22px/28px var(--font-plain); }
+  .lk-stats small { font: 400 12px/16px var(--font-plain); color: var(--md-on-surface-variant); }
+  .lk-big { height: 76px; gap: 6px; }
+  .lk-big i { border-radius: 3px 3px 0 0; }
+  .lk-meter { display: grid; grid-template-columns: 1fr auto; gap: 4px; font: 400 14px/20px var(--font-plain); }
+  .lk-meter small { font: 500 12px/20px var(--font-plain); color: var(--md-on-surface-variant); }
+  .lk-meter .adm-meter { grid-column: 1 / -1; }
+  @media (max-width: 700px) {
+    .lk-mini { display: none; }
+    .lk-qr { flex-wrap: wrap; }
+  }
+</style>
+
+<script>
+  document.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement;
+    const copy = el.closest<HTMLElement>('[data-copy]');
+    if (copy) navigator.clipboard.writeText(copy.dataset.copy!).then(() => copy.classList.add('is-on'));
+    const box = el.closest<HTMLElement>('[data-qr]');
+    if (!box) return;
+    const svg = box.querySelector('svg');
+    if (!svg) return;
+    const name = `murkas-go-${box.dataset.qr}`;
+    const src = new XMLSerializer().serializeToString(svg);
+    const save = (href: string, ext: string) => Object.assign(document.createElement('a'), { href, download: `${name}.${ext}` }).click();
+    if (el.closest('[data-svg]')) save(URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' })), 'svg');
+    if (el.closest('[data-png]')) {
+      const img = new Image();
+      img.onload = () => {
+        const c = Object.assign(document.createElement('canvas'), { width: 1200, height: 1200 });
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, 1200, 1200);
+        g.imageSmoothingEnabled = false;
+        g.drawImage(img, 60, 60, 1080, 1080);
+        save(c.toDataURL('image/png'), 'png');
+      };
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`;
+    }
+  });
+</script>
