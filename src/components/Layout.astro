@@ -9,6 +9,7 @@ import TopBar from './TopBar.astro';
 import SettingsSheet from './SettingsSheet.astro';
 import Cursor from './Cursor.astro';
 import Konami from './Konami.astro';
+import Hits from './Hits.astro';
 import { useTranslations, localizePath, type Lang } from '../i18n/ui';
 import { site, type PageKey } from '../data/site';
 
@@ -71,6 +72,7 @@ const t = useTranslations(lang);
     {!bare && <SettingsSheet lang={lang} />}
     <Cursor />
     <Konami lang={lang} />
+    <Hits />
   </body>
 </html>
 

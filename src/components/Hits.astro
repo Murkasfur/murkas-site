@@ -1,0 +1,36 @@
+---
+// Свои маленькие счётчики для Метрик: переходы с сайта в соцсети и визиты, где открыли 2+ страницы.
+// Без cookies и IP: в базу идут только суммы по дням. Счёт визита живёт в sessionStorage вкладки.
+---
+
+<script is:inline>
+  (function () {
+    var NETS = [
+      [/(^|\.)t\.me$|telegram\.(me|org)$/, 'telegram'], [/tiktok\.com$/, 'tiktok'], [/(^|\.)(x|twitter)\.com$/, 'x'],
+      [/bsky\.app$/, 'bluesky'], [/instagram\.com$/, 'instagram'], [/youtube\.com$|youtu\.be$/, 'youtube'],
+      [/discord\.(gg|com)$/, 'discord'], [/linkedin\.com$/, 'linkedin'], [/upwork\.com$/, 'upwork'], [/contra\.com$/, 'contra'],
+    ];
+    function send(kind, target) {
+      try {
+        var body = JSON.stringify({ kind: kind, target: target || '' });
+        if (!navigator.sendBeacon || !navigator.sendBeacon('/api/hit', new Blob([body], { type: 'application/json' })))
+          fetch('/api/hit', { method: 'POST', body: body, headers: { 'Content-Type': 'application/json' }, keepalive: true });
+      } catch (e) {}
+    }
+    // визит с 2+ страницами: считаем один раз за вкладку
+    try {
+      var n = Number(sessionStorage.getItem('murkas-pages') || 0) + 1;
+      sessionStorage.setItem('murkas-pages', String(n));
+      if (n === 2) send('deep');
+    } catch (e) {}
+    // клик по ссылке в соцсеть (в том числе через короткие go/)
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (!a) return;
+      var u;
+      try { u = new URL(a.href, location.href); } catch (err) { return; }
+      if (u.host === location.host) return;
+      for (var i = 0; i < NETS.length; i++) if (NETS[i][0].test(u.hostname.replace(/^www\./, ''))) return send('out', NETS[i][1]);
+    }, true);
+  })();
+</script>

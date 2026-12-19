@@ -6,6 +6,7 @@ import '../../styles/theme.css';
 import '../../styles/portfolio.css';
 import Icon from '../Icon.astro';
 import Cursor from '../Cursor.astro';
+import Hits from '../Hits.astro';
 import Placeholder from '../Placeholder.astro';
 import { getPortfolio, pfPath, tx, ui, type Lang } from '../../lib/portfolio';
 import { defaultSettings } from '../../lib/settings-core';
@@ -345,5 +346,6 @@ const themes = ['watermelon', 'light'] as const;
     <script>
       import '../../scripts/portfolio';
     </script>
+    <Hits />
   </body>
 </html>

@@ -71,7 +71,7 @@ export const secrets = () => ({ tg: !!vars.TG_BOT_TOKEN, bsky: !!vars.BSKY_APP_P
 export type PostRow = {
   id: string; status: 'draft' | 'published' | 'hidden'; source: string; source_url: string | null; lang: Lang;
   text_ru: string | null; text_en: string | null; translation: 'auto' | 'checked' | 'off'; tr_stale: number;
-  tags: string | null; sensitive: number; pinned: number; views: number; tg_views: number | null;
+  tags: string | null; sensitive: number; pinned: number; views: number; tg_views: number | null; scheduled_at: string | null;
   created_at: string; updated_at: string; published_at: string | null;
 };
 export type MediaRow = { id: string; post_id: string; position: number; kind: 'image' | 'video'; r2_key: string; mime: string | null; bytes: number | null };

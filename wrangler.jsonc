@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "murkas-site",
-  "main": "@astrojs/cloudflare/entrypoints/server",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-11-03",
   "compatibility_flags": ["nodejs_compat"],
 
@@ -36,6 +36,9 @@
     // Секрет: npx wrangler secret put TURNSTILE_SECRET. Локально оба ключа тестовые - см. .dev.vars
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGRuRAVYR-Q1bouH"
   },
+
+  // Каждые 5 минут: запланированные посты; раз в час ещё и просмотры из Telegram (src/worker.ts)
+  "triggers": { "crons": ["*/5 * * * *"] },
 
   "observability": { "enabled": true }
 }

@@ -11,7 +11,7 @@ import { currentNow, SOURCE_RU } from '../../lib/admin/now';
 import { LIMITS, storageUsed } from '../../lib/media-core';
 import { listEvents } from '../../../bot/src/events';
 import { listSpecialDates, upcomingSpecialDates } from '../../lib/special-dates';
-import { PERIODS, buckets, ownSeries, firstDay, cfConfigured, cfAnalytics, cfSeries, cfExtra, type Period } from '../../lib/admin/metrics';
+import { PERIODS, buckets, ownSeries, firstDay, cfConfigured, cfAnalytics, cfSeries, cfExtra, siteHits, type Period } from '../../lib/admin/metrics';
 import { getLive, saveLive } from '../../lib/portfolio-live';
 import { getPortfolio } from '../../lib/portfolio';
 import { secrets, loadConfig } from '../../lib/admin/studio';
@@ -123,6 +123,7 @@ const from = b[0].from;
 const to = b[b.length - 1].to;
 const own = await ownSeries(b);
 const clicks = own.find((x) => x.key === 'clicks')!;
+const outS = own.find((x) => x.key === 'out')!;
 let cf: Awaited<ReturnType<typeof cfAnalytics>> | null = null;
 let extra: Awaited<ReturnType<typeof cfExtra>> | null = null;
 if (cfConfigured()) {
@@ -145,10 +146,10 @@ const tail = (v: number[]) => {
 const tiles = [
   { label: 'Посетители', v: visits?.total ?? null, d: null as number | null, bars: visits?.values ?? [], sub: `визиты за ${PERIODS.find((x) => x.key === p)!.label}` },
   { label: 'Просмотры страниц', v: views?.total ?? null, d: null, bars: views?.values ?? [], sub: visits?.total ? `в среднем ${(views.total / visits.total).toFixed(1).replace('.', ',')} на визит` : 'страниц' },
-  { label: 'Переходы по ссылкам', v: clicks.total, d: delta(clicks), bars: clicks.values, sub: 'по коротким go/ ссылкам' },
+  { label: 'Переходы в соцсети', v: outS.total, d: delta(outS), bars: outS.values, sub: visits?.total ? `${Math.round((outS.total / visits.total) * 100)}% посетителей` : 'клики по ссылкам на соцсети' },
   { label: 'Портфолио', v: extra?.portfolio ?? null, d: null, bars: [], sub: 'визитов на portfolio.murkas.net' },
 ];
-const chart = visits ?? clicks;
+const chart = visits ?? outS;
 const peakI = chart.values.indexOf(Math.max(...chart.values));
 const PAGE: Record<string, string> = { '/': 'Главная', '/ru': 'Главная', '/characters': 'Персонажи', '/fursuits': 'Фурсьюты', '/events': 'Ивенты', '/posts': 'Посты', '/photos': 'Фото', '/arts': 'Арты' };
 const pageName = (k: string) => PAGE[k.replace(/^\/ru(?=\/)/, '')] ?? (k.startsWith('/portfolio') ? 'Портфолио' : k);
@@ -161,7 +162,13 @@ const { results: byTarget } = await env.DB.prepare(
   `SELECT l.target, count(*) AS n FROM link_clicks c JOIN links l ON l.id = c.link_id WHERE date(c.at) BETWEEN ? AND ? GROUP BY l.target`,
 ).bind(from, to).all<{ target: string; n: number }>();
 const NETS: [RegExp, string, IconName][] = [[/t\.me|telegram/, 'Telegram', 'telegram'], [/tiktok/, 'TikTok', 'tiktok'], [/youtu/, 'YouTube', 'youtube'], [/(^|\/\/)(www\.)?(x|twitter)\.com/, 'X', 'x'], [/bsky/, 'Bluesky', 'bluesky'], [/instagram/, 'Instagram', 'instagram'], [/discord/, 'Discord', 'discord']];
-const nets = NETS.map(([re, name, icon]) => ({ name, icon, n: byTarget.filter((r) => re.test(r.target)).reduce((a, r) => a + r.n, 0) })).filter((x) => x.n).sort((a, z) => z.n - a.n);
+const hits = await siteHits(from, to);
+const KEY: Record<string, string> = { Telegram: 'telegram', TikTok: 'tiktok', YouTube: 'youtube', X: 'x', Bluesky: 'bluesky', Instagram: 'instagram', Discord: 'discord' };
+const nets = NETS.map(([re, name, icon]) => ({
+  name,
+  icon,
+  n: byTarget.filter((r) => re.test(r.target)).reduce((a, r) => a + r.n, 0) + (hits.out.find((h) => h.k === KEY[name])?.n ?? 0),
+})).filter((x) => x.n).sort((a, z) => z.n - a.n);
 
 // ---------- портфолио ----------
 const pf = await getPortfolio();
@@ -256,7 +263,7 @@ const qs = (o: Record<string, string | number>) => `?${new URLSearchParams({ p, 
   <div class="ov-two">
     <section class="adm-card" style="gap:16px">
       <div class="adm-card__head">
-        <h3>{visits ? 'Посетители по дням' : 'Переходы по дням'}</h3>
+        <h3>{visits ? 'Посетители по дням' : 'Переходы в соцсети по дням'}</h3>
         <span class="ov-range">
           {chart.values[peakI] > 0 && <span class="adm-sub">пик {b[peakI].label}</span>}
           {p !== 'all' && <a class="adm-iconbtn" href={qs({ off: off + 1 })}><Icon name="chevron_left" size={20} /></a>}
@@ -264,7 +271,7 @@ const qs = (o: Record<string, string | number>) => `?${new URLSearchParams({ p, 
           {p !== 'all' && <a class="adm-iconbtn" href={qs({ off: Math.max(0, off - 1) })} style={off ? '' : 'pointer-events:none;opacity:.35'}><Icon name="chevron_right" size={20} /></a>}
         </span>
       </div>
-      <BigChart buckets={b} values={chart.values} unit={visits ? 'посетителей' : 'переходов'} height={160} />
+      <BigChart buckets={b} values={chart.values} unit={visits ? 'посетителей' : 'переходов в соцсети'} height={160} />
     </section>
 
     <section class="adm-card">
@@ -287,7 +294,7 @@ const qs = (o: Record<string, string | number>) => `?${new URLSearchParams({ p, 
       {!popular.length && <span class="adm-sub">{cfConfigured() ? 'Пока нет данных' : 'Появится после подключения Web Analytics'}</span>}
     </div>
     <div class="adm-card">
-      <div class="adm-card__head"><h3>Клики по соцсетям</h3><span class="adm-sub">по ссылкам go/</span></div>
+      <div class="adm-card__head"><h3>Клики по соцсетям</h3><span class="adm-sub">с сайта и по go/</span></div>
       {nets.map((x) => <div class="ov-line"><span><Icon name={x.icon} size={20} />{x.name}</span><b>{fmt(x.n)}</b></div>)}
       {!nets.length && <span class="adm-sub">Переходов за период нет</span>}
     </div>

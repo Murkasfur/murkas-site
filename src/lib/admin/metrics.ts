@@ -53,11 +53,13 @@ export async function ownSeries(b: Bucket[]) {
   const span = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
   const pFrom = iso(addDays(new Date(`${from}T00:00:00Z`), -span));
   const q = (sql: string) => env.DB.prepare(sql).bind(pFrom, to);
-  const [clicks, views, uploads, posts] = await env.DB.batch([
+  const [clicks, views, uploads, posts, out, deep] = await env.DB.batch([
     q(`SELECT date(at) AS day, count(*) AS n FROM link_clicks WHERE date(at) BETWEEN ? AND ? GROUP BY day`),
     q(`SELECT day, sum(n) AS n FROM post_views WHERE day BETWEEN ? AND ? GROUP BY day`),
     q(`SELECT date(uploaded_at) AS day, count(*) AS n FROM media WHERE status != 'uploading' AND date(uploaded_at) BETWEEN ? AND ? GROUP BY day`),
     q(`SELECT date(published_at) AS day, count(*) AS n FROM posts WHERE published_at IS NOT NULL AND date(published_at) BETWEEN ? AND ? GROUP BY day`),
+    q(`SELECT day, sum(n) AS n FROM site_hits WHERE kind = 'out' AND day BETWEEN ? AND ? GROUP BY day`),
+    q(`SELECT day, sum(n) AS n FROM site_hits WHERE kind = 'deep' AND day BETWEEN ? AND ? GROUP BY day`),
   ]);
   const mk = (key: string, label: string, rows: unknown[]): Series => {
     const r = rows as { day: string; n: number }[];
@@ -70,13 +72,15 @@ export async function ownSeries(b: Bucket[]) {
     mk('clicks', 'Переходы по ссылкам', clicks.results),
     mk('uploads', 'Присланные фото и арты', uploads.results),
     mk('posts', 'Новые посты', posts.results),
+    mk('out', 'Переходы в соцсети', out.results),
+    mk('deep', 'Визиты с 2+ страницами', deep.results),
   ];
 }
 
 /** Самая ранняя дата, с которой есть данные (для «всего времени») */
 export async function firstDay() {
   return env.DB.prepare(
-    `SELECT min(d) AS d FROM (SELECT min(date(at)) AS d FROM link_clicks UNION ALL SELECT min(day) FROM post_views
+    `SELECT min(d) AS d FROM (SELECT min(day) AS d FROM site_hits UNION ALL SELECT min(date(at)) AS d FROM link_clicks UNION ALL SELECT min(day) FROM post_views
      UNION ALL SELECT min(date(uploaded_at)) FROM media UNION ALL SELECT min(date(published_at)) FROM posts)`,
   ).first<string>('d');
 }
@@ -174,10 +178,24 @@ export async function postDays(from: string, to: string) {
 /** Посты за период: просмотры на сайте и переходы по их ссылкам go/ */
 export async function postTable(from: string, to: string) {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, coalesce(p.text_ru, p.text_en, '') AS text,
+    `SELECT p.id, coalesce(p.text_ru, p.text_en, '') AS text, coalesce(p.tg_views, 0) AS tg,
        coalesce((SELECT sum(n) FROM post_views v WHERE v.post_id = p.id AND v.day BETWEEN ?1 AND ?2), 0) AS site,
        coalesce((SELECT count(*) FROM link_clicks c JOIN links l ON l.id = c.link_id WHERE l.post_id = p.id AND date(c.at) BETWEEN ?1 AND ?2), 0) AS clicks
-     FROM posts p WHERE p.published_at IS NOT NULL ORDER BY site + clicks DESC, p.published_at DESC LIMIT 8`,
-  ).bind(from, to).all<{ id: string; text: string; site: number; clicks: number }>();
-  return results.filter((r) => r.site || r.clicks);
+     FROM posts p WHERE p.published_at IS NOT NULL ORDER BY site + clicks + tg DESC, p.published_at DESC LIMIT 8`,
+  ).bind(from, to).all<{ id: string; text: string; tg: number; site: number; clicks: number }>();
+  return results.filter((r) => r.site || r.clicks || r.tg);
+}
+
+/** Свои счётчики сайта (api/hit): переходы в соцсети по платформам и визиты с 2+ страницами */
+export async function siteHits(from: string, to: string) {
+  const { results } = await env.DB.prepare(`SELECT kind, target, day, sum(n) AS n FROM site_hits WHERE day BETWEEN ? AND ? GROUP BY kind, target, day`)
+    .bind(from, to).all<{ kind: string; target: string; day: string; n: number }>();
+  const out = new Map<string, number>();
+  let deep = 0;
+  for (const r of results) {
+    if (r.kind === 'deep') deep += r.n;
+    else out.set(r.target, (out.get(r.target) ?? 0) + r.n);
+  }
+  const outByDay = (day: string) => results.filter((r) => r.kind === 'out' && r.day === day).reduce((a, r) => a + r.n, 0);
+  return { deep, out: [...out].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n), outTotal: [...out.values()].reduce((a, n) => a + n, 0), outByDay, rows: results };
 }

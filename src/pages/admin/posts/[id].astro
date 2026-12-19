@@ -7,7 +7,7 @@
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import Icon, { type IconName } from '../../../components/Icon.astro';
-import { handlePost, done, str } from '../../../lib/admin/kit';
+import { handlePost, done, str, torontoToUtc } from '../../../lib/admin/kit';
 import {
   getPost, savePost, saveTargets, deletePost, addMedia, removeMedia, orderMedia, translate, shorten, suggestTags, rewrite, ASSIST,
   publish, sendTo, updateTelegram, markManual, setOwnText, loadConfig, canAuto, secrets, sensitiveOff, type Full,
@@ -156,6 +156,21 @@ const res = await handlePost(Astro, {
     const text = ['На сайте', ...good].join(', ') + (bad.length ? `. Не вышло: ${bad.map((x) => NAMES[x.k]).join(', ')}` : '');
     return { ok: !bad.length, text, to: here() };
   },
+  // отложенная публикация: cron воркера выложит пост в это время (каждые 5 минут проверяет)
+  async schedule(f) {
+    const ff = await saveAll(f);
+    if (!ff.post.text_ru && !ff.post.text_en && !ff.media.length) return { ok: false, text: 'Пустой пост' };
+    const at = torontoToUtc(str(f, 'when', 20) ?? '');
+    if (!Number.isFinite(at)) return { ok: false, text: 'Выбери дату и время' };
+    if (at < Date.now() + 60e3) return { ok: false, text: 'Время уже прошло, выбери позже' };
+    await env.DB.prepare(`UPDATE posts SET scheduled_at = ? WHERE id = ?`).bind(new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'), id).run();
+    return `Запланировано на ${new Date(at).toLocaleString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`;
+  },
+  async unschedule(f) {
+    await saveAll(f);
+    await env.DB.prepare(`UPDATE posts SET scheduled_at = NULL WHERE id = ?`).bind(id).run();
+    return 'План снят, пост снова просто черновик';
+  },
   async send(f, k) {
     const ff = await saveAll(f);
     const key = pk(k);
@@ -242,16 +257,32 @@ const errs = enabled.filter((pl) => tgt(pl.key).status === 'error');
 const waiting = enabled.filter((pl) => isManual(pl.key) && tgt(pl.key).status !== 'done');
 const siteUrl = `murkas.net/posts/${post.id}`;
 const prettyUrl = (u: string | null) => (u ?? '').replace(/^https:\/\/(www\.)?/, '').replace(/^(.{14}).+(.{14})$/, '$1…$2');
+const planned = post.scheduled_at ? new Date(post.scheduled_at).toLocaleString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+const minWhen = (() => {
+  const p = tor(new Date(Date.now() + 15 * 60e3).toISOString().slice(0, 19).replace('T', ' '));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+})();
 const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост' : 'Пост') : view === 'site' ? 'Пост как на сайте' : post.status === 'hidden' ? 'Пост скрыт с сайта' : 'Пост опубликован';
 ---
 
 <AdminLayout title={title} active="posts" back={['/admin/posts', 'Посты']}>
-  {view === 'edit' && <span slot="sub" class="pe-saved">{post.status === 'draft' ? 'Черновик' : post.status === 'published' ? 'На сайте' : 'Скрыт'} • сохранено в {hhmm(post.updated_at)}</span>}
+  {view === 'edit' && <span slot="sub" class="pe-saved">{post.scheduled_at ? `Запланирован на ${planned}` : post.status === 'draft' ? 'Черновик' : post.status === 'published' ? 'На сайте' : 'Скрыт'} • сохранено в {hhmm(post.updated_at)}</span>}
   {
     view === 'edit' && (
       <div slot="actions" class="adm-actions">
         <button class="md-btn md-btn--text" form="post" name="_action" value="save">Сохранить</button>
-        {post.status === 'draft' && <button type="button" class="md-btn md-btn--outlined" disabled title="Отложенная публикация скоро появится"><Icon name="schedule" size={20} />Запланировать</button>}
+        {post.status === 'draft' && post.scheduled_at && <button class="md-btn md-btn--outlined" form="post" name="_action" value="unschedule"><Icon name="close" size={20} />Снять план</button>}
+        {
+          post.status === 'draft' && !post.scheduled_at && (
+            <details class="pe-pop pe-pop--right pe-sched">
+              <summary class="md-btn md-btn--outlined"><Icon name="schedule" size={20} />Запланировать</summary>
+              <span class="pe-pop__box">
+                <label class="adm-field" style="flex:1"><span>Когда (Торонто)</span><input class="adm-input adm-input--sm" type="datetime-local" name="when" form="post" min={minWhen} value={minWhen} /></label>
+                <button class="md-btn md-btn--filled md-btn--sm" form="post" name="_action" value="schedule">Готово</button>
+              </span>
+            </details>
+          )
+        }
         {post.status === 'draft' && <button class="md-btn md-btn--filled" form="post" name="_action" value="publish" data-confirm="Опубликовать на сайт и во включённые соцсети, где выкладывается само?"><Icon name="send" size={20} />Опубликовать</button>}
         {post.status !== 'draft' && <a class="md-btn md-btn--outlined" href={here()}>К ссылкам и карточкам</a>}
       </div>
@@ -757,6 +788,7 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
   .pe-pop { position: relative; }
   .pe-pop > summary { list-style: none; }
   .pe-pop > summary::-webkit-details-marker { display: none; }
+  .pe-sched .pe-pop__box { left: auto; right: 0; top: 48px; align-items: center; width: 340px; padding-top: 18px; }
   .pe-pop__box { position: absolute; z-index: 4; top: 40px; left: 0; display: flex; gap: 8px; width: 300px; padding: 12px; border-radius: 12px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
   .pe-pop__menu { position: absolute; z-index: 4; top: 28px; right: 0; display: grid; min-width: 160px; padding: 8px 0; border-radius: 8px; background: var(--md-surface-container); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
   .pe-pop__menu button { border: 0; background: none; padding: 10px 16px; text-align: left; font: 400 14px/20px var(--font-plain); cursor: pointer; color: var(--md-on-surface); }

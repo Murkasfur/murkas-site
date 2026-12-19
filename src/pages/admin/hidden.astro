@@ -380,7 +380,12 @@ const blankCrew: CrewMember = { id: 'new', name: '', role: '', skills: [], img: 
     .hp-color input { appearance: none; width: 10px; height: 10px; border-radius: 50%; margin: 0; }
     .hp-color input:checked { background: #fff; box-shadow: 0 0 0 2px #000; }
     @media (max-width: 1100px) { .hp { grid-template-columns: 1fr; } .hp-board { position: static; } }
-    @media (max-width: 600px) { .hp-row { flex-wrap: wrap; } }
+    @media (max-width: 600px) {
+      .hp-row { gap: 10px; padding-left: 8px; }
+      .hp-row .adm-row__main { min-width: 0; flex: 1 1 120px; }
+      .hp-row .adm-pill { display: none; }
+      .hp-code { min-width: 34px; }
+    }
   </style>
   <script>
     import { sortable } from '../../lib/admin/sortable';

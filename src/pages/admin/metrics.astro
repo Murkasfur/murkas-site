@@ -45,6 +45,8 @@ const cfS = cf ? cfSeries(b, cf.days) : [];
 const visits = cfS.find((s) => s.key === 'visits');
 const views = cfS.find((s) => s.key === 'pageviews');
 const clicks = own.find((s) => s.key === 'clicks')!;
+const out = own.find((s) => s.key === 'out')!;
+const deep = own.find((s) => s.key === 'deep')!;
 if (visits && p !== 'all') visits.prev = sumDays(prevFrom, prevTo, 'visits');
 if (views && p !== 'all') views.prev = sumDays(prevFrom, prevTo, 'views');
 
@@ -58,11 +60,11 @@ type Tile = { label: string; value: number | null; prev: number | null | undefin
 const tiles: Tile[] = [
   { label: 'Посетители', value: visits?.total ?? null, prev: visits?.prev, values: visits?.values ?? [], sub: 'визиты' },
   { label: 'Просмотры страниц', value: views?.total ?? null, prev: views?.prev, values: views?.values ?? [], sub: visits?.total ? `${(views!.total / visits.total).toFixed(1).replace('.', ',')} на визит` : 'страниц' },
-  { label: 'Переходы по ссылкам', value: clicks.total, prev: clicks.prev, values: clicks.values, sub: visits?.total ? `${Math.round((clicks.total / visits.total) * 100)}% посетителей` : 'go/ ссылки' },
+  { label: 'Переходы в соцсети', value: out.total, prev: out.prev, values: out.values, sub: visits?.total ? `${Math.round((out.total / visits.total) * 100)}% посетителей` : 'клики по ссылкам на соцсети' },
   { label: 'Портфолио', value: extra?.portfolio ?? null, prev: extraPrev?.portfolio, values: [], sub: 'визитов' },
 ];
-const series: Series[] = [...(visits ? [visits] : []), ...(views ? [views] : []), clicks, ...own.filter((s) => s.key !== 'clicks')];
-const SHORT: Record<string, [string, string]> = { visits: ['Посетители', 'посетителей'], pageviews: ['Просмотры', 'просмотров'], clicks: ['Переходы', 'переходов'], views: ['Посты', 'просмотров постов'], uploads: ['Загрузки', 'загрузок'], posts: ['Новые посты', 'постов'] };
+const series: Series[] = [...(visits ? [visits] : []), ...(views ? [views] : []), out, clicks, ...own.filter((s) => !['clicks', 'out', 'deep'].includes(s.key))];
+const SHORT: Record<string, [string, string]> = { visits: ['Посетители', 'посетителей'], pageviews: ['Просмотры', 'просмотров'], out: ['Переходы', 'переходов в соцсети'], clicks: ['go/ ссылки', 'кликов по go/'], views: ['Посты', 'просмотров постов'], uploads: ['Загрузки', 'загрузок'], posts: ['Новые посты', 'постов'] };
 const main = series.find((s) => s.key === sp.get('s')) ?? series[0];
 const qs = (o: Record<string, string | number | null>) => {
   const u = new URLSearchParams({ p, off: String(off), s: main.key });
@@ -110,7 +112,8 @@ const countries = cf ? meters(cf.countries, country) : meters(top.countries, cou
 const devices = extra?.devices ? meters(extra.devices, (k) => DEV[k ?? ''] ?? k ?? 'Другое') : [];
 const funnel = [
   { n: visits?.total ?? null, label: 'Зашли на сайт' },
-  { n: clicks.total, label: 'Перешли по ссылкам' },
+  { n: deep.total, label: 'Открыли 2+ страницы' },
+  { n: out.total, label: 'Перешли в соцсети' },
   { n: extra?.portfolio ?? null, label: 'Открыли портфолио' },
 ];
 const fMax = Math.max(1, ...funnel.map((f) => f.n ?? 0));
@@ -248,7 +251,7 @@ const bars = (v: number[]) => {
   <section class="adm-card">
     <div class="adm-card__head">
       <h3>Посты</h3>
-      <span class="adm-sub">просмотры в Telegram появятся, когда подключим публичную ленту канала</span>
+      <span class="adm-sub">просмотры в Telegram берутся из публичной ленты канала раз в час, за всё время</span>
     </div>
     <div class="mt-table">
       <span class="adm-sub">Пост</span><span class="adm-sub">На сайте</span><span class="adm-sub">В Telegram</span><span class="adm-sub">Переходы</span><span class="adm-sub">Всего</span>
@@ -257,9 +260,9 @@ const bars = (v: number[]) => {
           <>
             <a href={`/admin/posts/${x.id}`}>{x.text.replace(/\s+/g, ' ').slice(0, 60) || x.id}</a>
             <span>{fmt(x.site)}</span>
-            <span>-</span>
+            <span>{x.tg ? fmt(x.tg) : '-'}</span>
             <span>{fmt(x.clicks)}</span>
-            <b>{fmt(x.site + x.clicks)}</b>
+            <b>{fmt(x.site + x.tg + x.clicks)}</b>
           </>
         ))
       }
@@ -290,7 +293,7 @@ const bars = (v: number[]) => {
   .mt-meter .adm-meter { grid-column: 1 / -1; }
   .mt-link { display: flex; justify-content: space-between; font: 400 14px/20px var(--font-plain); text-decoration: none; }
   .mt-link b { font-weight: 600; }
-  .mt-funnel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .mt-funnel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
   .mt-funnel > div { display: grid; gap: 6px; }
   .mt-funnel__bar { height: 92px; display: flex; align-items: flex-end; }
   .mt-funnel__bar i { display: block; width: 100%; border-radius: 8px; background: var(--md-secondary-fixed-dim, #70dd7a); }
@@ -306,6 +309,7 @@ const bars = (v: number[]) => {
     .mt-three { grid-template-columns: 1fr; }
   }
   @media (max-width: 700px) {
+    .mt-funnel { grid-template-columns: 1fr 1fr; }
     .mt-table { grid-template-columns: 1fr 64px 64px; }
     .mt-table > :nth-child(5n + 3), .mt-table > :nth-child(5n + 4) { display: none; }
     .mt-funnel { gap: 12px; }

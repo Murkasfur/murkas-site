@@ -479,3 +479,12 @@ details.adm-more[open] > summary { margin-bottom: 12px; }
 .adm-filebtn { position: relative; overflow: hidden; }
 .adm-filebtn input[type='file'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .adm .md-btn:disabled, .adm .adm-chip:disabled, .adm .adm-link:disabled { opacity: 0.45; cursor: default; }
+/* телефон: в строках текст получает всю ширину, кнопки и плашки уходят на вторую строку */
+@media (max-width: 600px) {
+  .adm-row { flex-wrap: wrap; row-gap: 6px; }
+  .adm-row > .adm-row__main { flex-basis: calc(100% - 64px); }
+  .adm-row > .adm-row__main:first-child { flex-basis: 100%; }
+  .adm-row > .adm-row__main ~ * { margin-left: 0; }
+  .adm-card__head { flex-wrap: wrap; }
+  .adm-card__head > .adm-row__main { flex-basis: 100%; }
+}

@@ -108,6 +108,7 @@ const platState = (p: PostRow, k: string) => {
 const pill = (p: PostRow): [string, string] => {
   const err = tg.find((x) => x.post_id === p.id && x.enabled && x.status === 'error');
   if (err) return [`Ошибка: ${PLATFORMS.find((x) => x.key === err.platform)?.name.replace('-канал', '') ?? err.platform}`, 'is-bad'];
+  if (p.status === 'draft' && p.scheduled_at) return [`Запланирован на ${new Date(p.scheduled_at).toLocaleString('ru-RU', { timeZone: 'America/Toronto', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`, 'is-warn'];
   if (p.status === 'draft') return ['Черновик', ''];
   if (p.status === 'hidden') return ['Скрыт на сайте', ''];
   if (p.sensitive) return ['18+ • размыт', ''];
