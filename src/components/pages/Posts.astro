@@ -1,54 +1,113 @@
 ---
-// Лента постов /posts и один пост /posts/<id>
+// Лента постов /posts и один пост /posts/<id>, как в Figma «9 · Посты (сайт)» (280:4910):
+// шапка с крошкой, поиск и фильтры, слева лента, справа карточка «Где меня читать».
+// Следующие посты подгружаются при прокрутке (без JS остаются кнопки страниц).
 import Page from '../Page.astro';
 import Icon from '../Icon.astro';
 import PostCard from '../posts/PostCard.astro';
 import NotFound from '../NotFound.astro';
 import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
-import { listPosts, getPublicPost, type PublicPost } from '../../lib/posts';
+import { listPosts, getPublicPost, type PublicPost, type FeedFilter } from '../../lib/posts';
 import { loadConfig } from '../../lib/admin/studio';
+import { socials } from '../../data/site';
 
 interface Props { lang: Lang; id?: string }
 const { lang, id } = Astro.props;
 const t = useTranslations(lang);
-const page = Math.max(0, Number(Astro.url.searchParams.get('page') ?? 0) || 0);
+const sp = Astro.url.searchParams;
+const page = Math.max(0, Number(sp.get('page') ?? 0) || 0);
+const f = (['video', 'photo', 'text'].includes(sp.get('f') ?? '') ? sp.get('f') : '') as FeedFilter;
+const q = (sp.get('q') ?? '').slice(0, 60);
 let posts: PublicPost[] = [];
 let more = false;
 let single: PublicPost | null = null;
 if (id) {
   single = await getPublicPost(id, lang);
   if (!single) Astro.response.status = 404;
-} else ({ posts, more } = await listPosts(lang, page));
+} else ({ posts, more } = await listPosts(lang, page, f, q));
 const base = localizePath('/posts', lang);
-const { ask18 } = await loadConfig(true);
+const cfg = await loadConfig(true);
+const ask18 = cfg.ask18;
 const title = single ? `${single.text.split('\n')[0].slice(0, 60) || t('posts.title')} · Murkas` : undefined;
 const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
+const url = (ch: Record<string, string | number | null>) => {
+  const u = new URLSearchParams();
+  const all = { f: f || null, q: q || null, page: null, ...ch };
+  for (const [k, v] of Object.entries(all)) if (v !== null && v !== '' && v !== 0) u.set(k, String(v));
+  const s = u.toString();
+  return s ? `${base}?${s}` : base;
+};
+const filters: [FeedFilter, string][] = [['', t('posts.fAll')], ['video', t('posts.fVideo')], ['photo', t('posts.fPhoto')], ['text', t('posts.fText')]];
+
+// «Где меня читать»: канал из настроек Студии и соцсети сайта
+const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\//, '').split('/')[0];
+const sv = (k: string) => socials.find((x) => x.key === k)?.href;
+const where = [
+  chan && !/^-?\d+$/.test(chan) ? { icon: 'telegram', name: t('posts.channel'), href: `https://t.me/${chan}` } : null,
+  sv('tiktok') ? { icon: 'tiktok', name: 'TikTok', href: sv('tiktok')! } : null,
+  sv('youtube') ? { icon: 'youtube', name: 'YouTube Shorts', href: `${sv('youtube')}/shorts` } : null,
+  sv('instagram') ? { icon: 'instagram', name: 'Instagram', href: sv('instagram')! } : null,
+  cfg.bskyHandle ? { icon: 'bluesky', name: 'Bluesky', href: `https://bsky.app/profile/${cfg.bskyHandle.replace(/^@/, '')}` } : null,
+  sv('x') ? { icon: 'x', name: 'X', href: sv('x')! } : null,
+].filter(Boolean) as { icon: 'telegram'; name: string; href: string }[];
 ---
 
 {id && !single ? <NotFound lang={lang} /> : (
 <Page lang={lang} page="posts" title={title} description={description}>
   {
     single ? (
-      <div class="posts">
-        <a class="link-btn md-label-large posts__back" href={base}><Icon name="arrow_back" size={18} />{t('posts.all')}</a>
+      <div class="feed feed--single">
+        <a class="feed__back md-label-large" href={base}>← {t('posts.all')}</a>
         <PostCard post={single} lang={lang} single ask18={ask18} />
       </div>
     ) : (
       <>
-        <header class="page-header">
-          <div class="page-header__titles">
-            <h1 class="md-display-small">{t('posts.title')}</h1>
-            <p class="md-body-large muted">{t('posts.subtitle')}</p>
-          </div>
+        <header class="feed__head">
+          <a class="feed__back md-label-large" href={localizePath('/', lang)}>← {t('posts.home')}</a>
+          <h1 class="md-display-small">{t('posts.title')}</h1>
+          <p class="md-body-large feed__sub">{t('posts.subtitle')}</p>
         </header>
-        <div class="posts">
-          {posts.map((p) => <PostCard post={p} lang={lang} ask18={ask18} />)}
-          {!posts.length && <p class="empty md-body-large muted">{t('posts.empty')}</p>}
-          {(page > 0 || more) && (
-            <nav class="posts__pager">
-              {page > 0 && <a class="md-btn md-btn--outlined" href={page === 1 ? base : `${base}?page=${page - 1}`}>{t('posts.newer')}</a>}
-              {more && <a class="md-btn md-btn--tonal" href={`${base}?page=${page + 1}`}>{t('posts.more')}</a>}
-            </nav>
+
+        <form class="feed__tools" action={base} method="get" role="search">
+          <label class="feed__search">
+            <Icon name="search" size={24} />
+            <input class="md-body-large" type="search" name="q" value={q} placeholder={t('posts.search')} aria-label={t('posts.search')} />
+            {f && <input type="hidden" name="f" value={f} />}
+          </label>
+          <nav class="feed__filters" aria-label={t('posts.title')}>
+            {filters.map(([k, label]) => <a class:list={['feed__chip md-label-large', { 'is-on': f === k }]} href={url({ f: k || null })} aria-current={f === k ? 'true' : undefined}>{label}</a>)}
+          </nav>
+        </form>
+
+        <div class="feed">
+          <div class="feed__list" data-feed>
+            {posts.map((p) => <PostCard post={p} lang={lang} ask18={ask18} />)}
+            {!posts.length && <p class="feed__empty md-body-large">{q || f ? t('posts.nothing') : t('posts.empty')}</p>}
+            {(page > 0 || more) && (
+              <nav class="feed__pager" data-pager>
+                {page > 0 && <a class="md-btn md-btn--outlined" href={url({ page: page - 1 })}>{t('posts.newer')}</a>}
+                {more && <a class="md-btn md-btn--tonal" href={url({ page: page + 1 })} data-next>{t('posts.more')}</a>}
+              </nav>
+            )}
+            {more && <p class="feed__loading md-body-small" data-loading hidden>{t('posts.loading')}</p>}
+          </div>
+
+          {where.length > 0 && (
+            <aside class="feed__side">
+              <section class="feed__card">
+                <h2 class="md-title-medium">{t('posts.where')}</h2>
+                <p class="md-body-small feed__muted">{t('posts.whereSub')}</p>
+                <ul>
+                  {where.map((w) => (
+                    <li><a class="feed__where" href={w.href} target="_blank" rel="noopener">
+                      <span class="feed__wico"><Icon name={w.icon} size={18} /></span>
+                      <span class="md-title-small">{w.name}</span>
+                      <Icon name="arrow_outward" size={20} />
+                    </a></li>
+                  ))}
+                </ul>
+              </section>
+            </aside>
           )}
         </div>
       </>
@@ -58,6 +117,32 @@ const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
 )}
 
 <script>
+  // Подгрузка при прокрутке: берём следующую страницу и переносим из неё посты
+  const pager = document.querySelector<HTMLElement>('[data-pager]');
+  const loading = document.querySelector<HTMLElement>('[data-loading]');
+  const list = document.querySelector<HTMLElement>('[data-feed]');
+  let next = document.querySelector<HTMLAnchorElement>('[data-next]')?.href;
+  if (pager && list && next && 'IntersectionObserver' in window) {
+    pager.hidden = true;
+    loading!.hidden = false;
+    let busy = false;
+    const more = new IntersectionObserver(async ([en]) => {
+      if (!en.isIntersecting || busy || !next) return;
+      busy = true;
+      try {
+        const doc = new DOMParser().parseFromString(await (await fetch(next)).text(), 'text/html');
+        const added = [...doc.querySelectorAll<HTMLElement>('[data-feed] > [data-post]')];
+        added.forEach((el) => { list.insertBefore(el, pager); io.observe(el); });
+        next = doc.querySelector<HTMLAnchorElement>('[data-next]')?.href;
+        if (!next) { loading!.remove(); more.disconnect(); }
+      } catch {
+        pager.hidden = false; loading!.hidden = true; more.disconnect();
+      }
+      busy = false;
+    }, { rootMargin: '600px' });
+    more.observe(loading!);
+  }
+
   // 18+: «Показать» снимает размытие у этого поста, «Мне есть 18» - у всех и запоминается
   const unveilAll = () => document.querySelectorAll('[data-sensitive]').forEach((el) => el.classList.remove('is-sensitive'));
   try { if (localStorage.getItem('adult') === '1' && document.querySelector('[data-adult]')) unveilAll(); } catch { /* ничего */ }
@@ -102,33 +187,80 @@ const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
 </script>
 
 <style is:global>
-  .posts { display: grid; gap: 20px; max-width: 680px; margin: 0 auto; width: 100%; }
-  .posts__back { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
-  .posts__pager { display: flex; gap: 12px; justify-content: center; padding: 8px 0 24px; }
-  .post { display: grid; gap: 14px; padding: 20px; }
-  .post__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .post__source { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
-  .post__pin { display: inline-flex; align-items: center; gap: 4px; color: var(--md-primary); }
-  .post__date { margin-left: auto; text-decoration: none; }
+  .feed__head { display: grid; gap: 8px; }
+  .feed__head h1 { margin: 0; }
+  .feed__back { width: fit-content; color: var(--md-on-surface-variant); text-decoration: none; }
+  .feed__back:hover { color: var(--md-primary); }
+  .feed__sub, .feed__muted { color: var(--md-on-surface-variant); margin: 0; }
+  .feed__tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .feed__search { display: flex; align-items: center; gap: 10px; width: 420px; max-width: 100%; height: 48px; padding: 0 16px; border-radius: 999px; background: var(--md-surface-container-highest); color: var(--md-on-surface-variant); }
+  .feed__search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--md-on-surface); font: inherit; }
+  .feed__search input::placeholder { color: var(--md-on-surface-variant); }
+  .feed__search:focus-within { box-shadow: inset 0 0 0 2px var(--md-primary); }
+  .feed__filters { display: flex; gap: 8px; flex-wrap: wrap; }
+  .feed__chip { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--md-outline); color: var(--md-on-surface-variant); text-decoration: none; }
+  .feed__chip:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+  .feed__chip.is-on { border-color: transparent; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .feed { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
+  .feed__list { display: grid; gap: 16px; min-width: 0; }
+  .feed--single { grid-template-columns: minmax(0, 824px); gap: 16px; }
+  .feed__empty, .feed__loading { color: var(--md-on-surface-variant); text-align: center; margin: 8px 0 0; }
+  .feed__pager { display: flex; gap: 12px; justify-content: center; padding: 8px 0 24px; }
+  .feed__side { position: sticky; top: 24px; }
+  .feed__card { display: grid; gap: 4px; padding: 20px; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); }
+  .feed__card h2 { margin: 0; }
+  .feed__card ul { list-style: none; margin: 0; padding: 0; }
+  .feed__where { display: flex; align-items: center; gap: 12px; padding: 8px 0; color: var(--md-on-surface); text-decoration: none; }
+  .feed__where > .md-title-small { flex: 1; }
+  .feed__where:hover { color: var(--md-primary); }
+  .feed__wico { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--md-surface-container-high); flex: none; }
+
+  .post { display: grid; gap: 14px; padding: 20px; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); color: var(--md-on-surface); }
+  .post__head { display: flex; align-items: center; gap: 12px; }
+  .post__ava { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--md-surface-variant); color: var(--md-on-surface-variant); flex: none; }
+  .post__who { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .post__date { color: var(--md-on-surface-variant); text-decoration: none; width: fit-content; }
   .post__date:hover { text-decoration: underline; }
-  .post__media { position: relative; display: grid; gap: 4px; border-radius: var(--radius-tile); overflow: hidden; }
+  .post__cw { padding: 4px 10px; border-radius: 8px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); white-space: nowrap; }
+  .post__source { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: 12px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); white-space: nowrap; }
+  .post__pin { display: inline-flex; align-items: center; gap: 4px; color: var(--md-primary); }
+  .post__text { overflow-wrap: anywhere; }
+  .post__text a { color: var(--md-primary); }
+  .post__tiktok { width: min(100%, 240px); aspect-ratio: 240 / 426; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
+  .post__tiktok iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .post__media { position: relative; display: grid; gap: 4px; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
   .post__media--2 { grid-template-columns: 1fr 1fr; }
   .post__media--2 .post__img { aspect-ratio: 1; }
-  .post__img { width: 100%; max-height: 640px; object-fit: cover; display: block; background: var(--md-surface-container-high); }
+  .post__img { width: 100%; max-height: 640px; object-fit: cover; display: block; }
   video.post__img { object-fit: contain; background: #000; }
   .post__more { position: absolute; right: 12px; bottom: 12px; padding: 6px 14px; border-radius: 16px; background: rgb(0 0 0 / 0.6); color: #fff; text-decoration: none; }
   .post__veil { display: none; }
-  .post__media.is-sensitive .post__img { filter: blur(28px) saturate(0.8); transform: scale(1.08); }
+  .post__media.is-sensitive { min-height: 280px; background: var(--md-inverse-surface); }
+  .post__media.is-sensitive .post__img { filter: blur(28px) saturate(0.8); transform: scale(1.08); opacity: 0.5; }
   .post__media.is-sensitive video { pointer-events: none; }
-  .post__media.is-sensitive .post__veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; color: #fff; background: rgb(0 0 0 / 0.35); }
-  .post__adult { color: #fff; text-decoration: underline; background: none; border: 0; cursor: pointer; }
-  .post__text { overflow-wrap: anywhere; }
-  .post__text a { color: var(--md-primary); }
-  .post__auto { display: inline-flex; align-items: center; gap: 6px; margin: -6px 0 0; }
-  .post__tags { color: var(--md-primary); margin: 0; overflow-wrap: anywhere; }
-  .post__foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .post__media.is-sensitive .post__veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; color: var(--md-inverse-on-surface); }
+  .post__veil .md-btn { margin-top: 4px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .post__adult { color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+  .post__tags { color: var(--md-secondary); margin: 0; overflow-wrap: anywhere; }
+  .post__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--md-on-surface-variant); }
   .post__links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .post__links .chip { height: 32px; padding: 0 12px; text-decoration: none; color: inherit; }
+  .post__dot { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .post__dot:hover { filter: brightness(1.1); }
   .post__views { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
-  @media (max-width: 600px) { .post { padding: 16px; border-radius: 20px; } }
+  .post__auto a { color: inherit; }
+  .post__auto a:hover { color: var(--md-primary); }
+  @media (max-width: 1100px) {
+    .feed { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .feed__side { position: static; order: -1; }
+    .feed__card ul { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .feed__where { padding: 0; }
+    .feed__where > .md-title-small, .feed__where > svg:last-child { display: none; }
+  }
+  @media (max-width: 600px) {
+    .feed__search { width: 100%; }
+    .feed__filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .feed__chip { flex: none; }
+    .post { padding: 16px; border-radius: 20px; }
+    .post__cw { display: none; }
+  }
 </style>

@@ -1,0 +1,368 @@
+---
+// Импорт старых постов, как во фрейме Figma «Импорт» (277:4399):
+// 1) выгрузки Telegram-канала и TikTok, 2) «Похоже на один пост?» - склейка пар,
+// 3) «Что показывать на сайте» - по годам, массово показать с переводом.
+// Файлы разбираются в браузере и уходят по одному посту/файлу в /api/admin/import,
+// так что большая выгрузка не упирается в лимиты одного запроса.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../components/admin/AdminLayout.astro';
+import Icon from '../../../components/Icon.astro';
+import { handlePost, oneOf } from '../../../lib/admin/kit';
+import { loadConfig } from '../../../lib/admin/studio';
+import { findPairs, getInfo, markDistinct, mergePair } from '../../../lib/admin/importer';
+
+export const prerender = false;
+
+const ID = /^[a-z0-9]{4,20}$/;
+const res = await handlePost(Astro, {
+  async merge(f) {
+    const a = String(f.get('tg')), b = String(f.get('tt'));
+    if (!ID.test(a) || !ID.test(b)) return { ok: false, text: 'Пара не нашлась' };
+    await mergePair(a, b);
+    return 'Склеено в один пост';
+  },
+  async distinct(f) {
+    const a = String(f.get('tg')), b = String(f.get('tt'));
+    if (!ID.test(a) || !ID.test(b)) return { ok: false, text: 'Пара не нашлась' };
+    await markDistinct(a, b);
+    return 'Оставлены разными постами';
+  },
+  async bulk(f, arg) {
+    const ids = f.getAll('ids').map(String).filter((x) => ID.test(x)).slice(0, 200);
+    const st = oneOf(arg, ['hidden', 'published'] as const);
+    if (!ids.length || !st) return { ok: false, text: 'Ничего не отмечено' };
+    await env.DB.batch(ids.map((id) => env.DB.prepare(`UPDATE posts SET status = ?, updated_at = datetime('now') WHERE id = ? AND source != 'studio'`).bind(st, id)));
+    return st === 'hidden' ? `Скрыто: ${ids.length}` : `На сайте: ${ids.length}`;
+  },
+});
+if (res) return res;
+
+const cfg = await loadConfig(true);
+const info = await getInfo();
+const pairs = await findPairs();
+const sp = Astro.url.searchParams;
+const skip = Math.max(0, Number(sp.get('pair')) || 0) % Math.max(1, pairs.length);
+const pair = pairs[skip];
+
+type Row = { id: string; source: 'telegram' | 'tiktok'; status: string; text: string; published_at: string; media: number; videos: number; tiktok: number; has_tr: number };
+const { results: all } = await env.DB.prepare(
+  `SELECT p.id, p.source, p.status, coalesce(p.text_ru, p.text_en, '') AS text, p.published_at,
+     (SELECT count(*) FROM post_media m WHERE m.post_id = p.id) AS media,
+     (SELECT count(*) FROM post_media m WHERE m.post_id = p.id AND m.kind = 'video') AS videos,
+     (SELECT count(*) FROM post_targets t WHERE t.post_id = p.id AND t.platform = 'tiktok' AND t.status = 'done') AS tiktok,
+     (CASE WHEN p.lang = 'ru' THEN p.text_en ELSE p.text_ru END) IS NOT NULL AS has_tr
+   FROM posts p WHERE p.source IN ('telegram', 'tiktok') ORDER BY p.published_at DESC`,
+).all<Row>();
+
+const years = [...new Set(all.map((r) => r.published_at.slice(0, 4)))].sort().reverse();
+const year = sp.get('y') && years.includes(sp.get('y')!) ? sp.get('y')! : years[0];
+const onlyVideo = sp.has('video');
+const onlyHidden = sp.has('hidden');
+const rows = all.filter((r) => r.published_at.startsWith(year ?? '') && (!onlyVideo || r.videos > 0 || r.source === 'tiktok') && (!onlyHidden || r.status === 'hidden'));
+const hiddenCount = all.filter((r) => r.status === 'hidden').length;
+const link = (ch: Record<string, string | null>) => {
+  const u = new URL(Astro.url);
+  for (const [k, v] of Object.entries(ch)) v === null ? u.searchParams.delete(k) : u.searchParams.set(k, v);
+  return u.pathname + u.search;
+};
+const fmt = (d: string) => new Date(`${d.replace(' ', 'T')}Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Toronto' });
+const short = (t: string, n = 140) => (t.length > n ? `${t.slice(0, n).trim()}…` : t) || 'Без текста';
+const exp = (s?: { at: string; file: string }) => (s ? `Экспорт от ${fmt(s.at.slice(0, 19).replace('T', ' '))} • ${s.file}` : 'Ещё не загружали');
+const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\//, '').split('/')[0];
+---
+
+<AdminLayout title="Импорт" active="posts" back={['/admin/posts', 'Посты']}>
+  <p slot="sub" class="adm-sub">Старые посты из выгрузок. Сначала они скрыты, на сайт попадают, когда ты их отметишь.</p>
+
+  <div class="im-grid">
+    <section class="adm-card im-src" data-src="telegram" data-channel={chan}>
+      <header class="adm-row"><span class="adm-ico"><Icon name="telegram" size={22} /></span><div><h2 class="md-title-medium">Telegram-канал</h2><p class="adm-sub" data-exp>{exp(info.telegram)}</p></div></header>
+      {info.telegram && <p class="adm-ok-box"><Icon name="check" size={18} />{info.telegram.posts} постов • {info.telegram.photos} фото • {info.telegram.videos} видео</p>}
+      <p class="adm-sub">Telegram Desktop → канал → ⋮ → Экспорт истории чата, формат JSON, с фото и видео. Потом выбери папку выгрузки (в ней лежит result.json).</p>
+      {!chan && <p class="adm-warn-box"><Icon name="warning" size={18} />В Настройках нет @username канала, ссылки будут вида t.me/c/…</p>}
+      <label class="md-btn md-btn--tonal adm-filebtn"><Icon name="download" size={18} />{info.telegram ? 'Загрузить новую выгрузку' : 'Выбрать папку выгрузки'}<input type="file" webkitdirectory multiple hidden data-pick /></label>
+      <div class="im-prog" hidden><div class="adm-meter"><span data-bar style="width:0"></span></div><p class="adm-sub" data-log></p></div>
+    </section>
+
+    <section class="adm-card im-src" data-src="tiktok">
+      <header class="adm-row"><span class="adm-ico"><Icon name="tiktok" size={22} /></span><div><h2 class="md-title-medium">TikTok</h2><p class="adm-sub" data-exp>{exp(info.tiktok)}</p></div></header>
+      {info.tiktok && <p class="adm-ok-box"><Icon name="check" size={18} />{info.tiktok.posts} видео • описания и ссылки</p>}
+      <p class="adm-sub">TikTok → Настройки → Аккаунт → Скачать данные, формат JSON. Выбери user_data.json (или .zip не подойдёт, сначала распакуй). Видео остаются в TikTok, на сайте будет их плеер.</p>
+      <label class="md-btn md-btn--tonal adm-filebtn"><Icon name="download" size={18} />{info.tiktok ? 'Загрузить новую выгрузку' : 'Выбрать user_data.json'}<input type="file" accept=".json,application/json" hidden data-pick /></label>
+      <div class="im-prog" hidden><div class="adm-meter"><span data-bar style="width:0"></span></div><p class="adm-sub" data-log></p></div>
+    </section>
+  </div>
+
+  {
+    pair && (
+      <section class="adm-card im-pair">
+        <header class="adm-row" style="justify-content:space-between">
+          <h2 class="md-title-medium">Похоже на один пост?</h2>
+          <span class="adm-pill">{skip + 1} из {pairs.length}</span>
+        </header>
+        <p class="adm-sub">{pair.why === 'link' ? 'В посте Telegram есть ссылка на это видео.' : 'Вышли в один день.'} Если склеить, останется пост Telegram с медиа, а TikTok станет его копией.</p>
+        <div class="im-two">
+          <div class="adm-soft-box">
+            <p class="adm-row adm-sub"><Icon name="telegram" size={18} />Telegram • {fmt(pair.tg.published_at)}</p>
+            <p class="md-body-medium">{short(pair.tg.text, 280)}</p>
+          </div>
+          <div class="adm-soft-box">
+            <p class="adm-row adm-sub"><Icon name="tiktok" size={18} />TikTok • {fmt(pair.tt.published_at)}</p>
+            <p class="md-body-medium">{short(pair.tt.text, 280)}</p>
+            <a class="adm-link" href={pair.tt.source_url} target="_blank" rel="noopener">Открыть в TikTok</a>
+          </div>
+        </div>
+        <form method="post" class="adm-row im-actions">
+          <input type="hidden" name="tg" value={pair.tg.id} /><input type="hidden" name="tt" value={pair.tt.id} />
+          <a class="md-btn md-btn--text" href={link({ pair: String(skip + 1) })}>Пропустить</a>
+          <button class="md-btn md-btn--outlined" name="_action" value="distinct">Это разные посты</button>
+          <button class="md-btn md-btn--filled" name="_action" value="merge">Склеить в один</button>
+        </form>
+      </section>
+    )
+  }
+
+  {
+    all.length > 0 && (
+      <section class="adm-card im-list">
+        <h2 class="md-title-medium">Что показывать на сайте</h2>
+        <div class="adm-row im-chips">
+          {years.map((y) => (
+            <a class:list={['adm-chip', { 'is-active': y === year }]} href={link({ y })}>
+              {y === year && <Icon name="check" size={18} />}
+              {y} • {all.filter((r) => r.published_at.startsWith(y)).length}
+            </a>
+          ))}
+          <a class:list={['adm-chip', { 'is-active': onlyVideo }]} href={link({ video: onlyVideo ? null : '' })}>Только с видео</a>
+          <a class:list={['adm-chip', { 'is-active': onlyHidden }]} href={link({ hidden: onlyHidden ? null : '' })}>Скрытые • {hiddenCount}</a>
+        </div>
+
+        <form method="post" id="im-bulk">
+          <label class="adm-row adm-sub im-all"><input type="checkbox" data-all />Отметить все за {year} ({rows.length})</label>
+          <ul class="im-rows">
+            {rows.map((r) => (
+              <li class="adm-item im-row">
+                <input type="checkbox" name="ids" value={r.id} data-tr={r.has_tr ? '' : '1'} checked={r.status === 'hidden'} />
+                <span class="im-plats">
+                  {r.source === 'telegram' && <span class="adm-plat is-done" title="Telegram"><Icon name="telegram" size={14} /></span>}
+                  {(r.source === 'tiktok' || r.tiktok > 0) && <span class="adm-plat is-done" title="TikTok"><Icon name="tiktok" size={14} /></span>}
+                </span>
+                <a class="im-text" href={`/admin/posts/${r.id}`}>
+                  <span class="md-body-medium">{short(r.text, 110)}</span>
+                  <span class="adm-sub">{fmt(r.published_at)}{r.media ? ` • ${r.media} медиа` : ''}</span>
+                </a>
+                <span class:list={['adm-pill', r.status === 'published' ? 'is-good' : 'is-white']}>{r.status === 'published' ? 'На сайте' : 'Скрыт'}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div class="im-bar">
+            <span class="md-body-medium" data-sel>Выбрано 0</span>
+            <label class="adm-row im-tr"><input type="checkbox" data-translate checked />Перевести <span class="im-cost" data-cost></span></label>
+            <span class="im-spacer"></span>
+            <button type="submit" class="md-btn md-btn--text im-light" name="_action" value="bulk:hidden">Скрыть</button>
+            <button type="button" class="md-btn md-btn--filled im-white" data-show>Показать на сайте</button>
+          </div>
+        </form>
+      </section>
+    )
+  }
+  {all.length === 0 && <p class="adm-dashed adm-sub">Пока ничего не импортировано. Загрузи выгрузку выше.</p>}
+</AdminLayout>
+
+<script>
+  const api = (body: unknown) =>
+    fetch('/api/admin/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
+      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+      if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+      return j;
+    });
+
+  /** Текст из выгрузки Telegram: строка или массив кусков с разметкой */
+  type TgText = string | (string | { type: string; text: string; href?: string })[];
+  const flat = (t: TgText | undefined) =>
+    typeof t === 'string' ? t : (t ?? []).map((x) => (typeof x === 'string' ? x : x.type === 'text_link' && x.href ? `[${x.text}](${x.href})` : x.text)).join('');
+
+  type Msg = { id: number; type: string; date: string; date_unixtime?: string; text?: TgText; photo?: string; file?: string; media_type?: string; mime_type?: string; forwarded_from?: string };
+  type Item = { url: string; date: number; text: string; files: string[] };
+
+  function telegramItems(j: { id?: number; messages?: Msg[] }, channel: string): Item[] {
+    const out: Item[] = [];
+    let last: Item | null = null;
+    let lastTs = 0;
+    for (const m of j.messages ?? []) {
+      if (m.type !== 'message') continue;
+      const ts = m.date_unixtime ? Number(m.date_unixtime) * 1000 : Date.parse(m.date);
+      const text = flat(m.text).trim();
+      const files: string[] = [];
+      if (m.photo && !m.photo.startsWith('(')) files.push(m.photo);
+      if (m.file && !m.file.startsWith('(') && (m.media_type === 'video_file' || m.media_type === 'animation' || /^video\//.test(m.mime_type ?? '') || /^image\//.test(m.mime_type ?? ''))) files.push(m.file);
+      if (!text && !files.length) continue;
+      // альбом: следующие сообщения в ту же секунду (±2 с) без текста - это фото того же поста
+      if (last && !text && Math.abs(ts - lastTs) <= 2000) {
+        last.files.push(...files);
+        continue;
+      }
+      const url = channel ? `https://t.me/${channel}/${m.id}` : `https://t.me/c/${j.id ?? 0}/${m.id}`;
+      last = { url, date: ts, text, files };
+      lastTs = ts;
+      out.push(last);
+    }
+    return out;
+  }
+
+  /** TikTok «Скачать данные»: ищем по всему JSON объекты со ссылкой на видео, датой и описанием */
+  function tiktokItems(j: unknown): Item[] {
+    const found = new Map<string, Item>();
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (!v || typeof v !== 'object') return;
+      const o = v as Record<string, unknown>;
+      const link = String(o.Link ?? o.link ?? o.VideoLink ?? '');
+      const date = String(o.Date ?? o.date ?? '');
+      const own = 'Likes' in o || 'Title' in o || 'Desc' in o || 'Description' in o || 'Sound' in o;
+      if (/tiktok\w*\.com\//.test(link) && date && own) {
+        const vid = link.match(/(\d{15,})/)?.[1];
+        if (vid) {
+          const ts = Date.parse(`${date.replace(' ', 'T')}Z`);
+          const text = String(o.Desc ?? o.Description ?? o.Title ?? o.AlternativeText ?? '').trim();
+          if (Number.isFinite(ts) && !found.has(vid)) found.set(vid, { url: `https://www.tiktok.com/@murkasredpanda/video/${vid}`, date: ts, text, files: [] });
+        }
+      }
+      // избранное, лайки и просмотры чужих видео не берём
+      for (const [k, x] of Object.entries(o)) if (!/like|favorite|watch|history|share|comment|follow/i.test(k)) walk(x);
+    };
+    walk(j);
+    return [...found.values()].sort((a, b) => a.date - b.date);
+  }
+
+  for (const card of document.querySelectorAll<HTMLElement>('.im-src')) {
+    const input = card.querySelector<HTMLInputElement>('[data-pick]')!;
+    const prog = card.querySelector<HTMLElement>('.im-prog')!;
+    const bar = card.querySelector<HTMLElement>('[data-bar]')!;
+    const log = card.querySelector<HTMLElement>('[data-log]')!;
+    const say = (t: string, p?: number) => {
+      log.textContent = t;
+      if (p !== undefined) bar.style.width = `${Math.round(p * 100)}%`;
+    };
+    input.addEventListener('change', async () => {
+      const files = [...(input.files ?? [])];
+      if (!files.length) return;
+      prog.hidden = false;
+      input.disabled = true;
+      const src = card.dataset.src as 'telegram' | 'tiktok';
+      let posts = 0, photos = 0, videos = 0, errors = 0, fileName = '';
+      try {
+        let items: Item[];
+        const byPath = new Map<string, File>();
+        if (src === 'telegram') {
+          const json = files.find((f) => /(^|\/)result\.json$/.test(f.webkitRelativePath || f.name));
+          if (!json) throw new Error('В папке нет result.json. Нужна выгрузка в формате JSON.');
+          const root = (json.webkitRelativePath || '').replace(/result\.json$/, '');
+          for (const f of files) byPath.set((f.webkitRelativePath || f.name).slice(root.length), f);
+          fileName = 'result.json';
+          items = telegramItems(JSON.parse(await json.text()), card.dataset.channel ?? '');
+        } else {
+          fileName = files[0].name;
+          items = tiktokItems(JSON.parse(await files[0].text()));
+        }
+        if (!items.length) throw new Error('Постов в файле не нашлось');
+        for (const [i, it] of items.entries()) {
+          say(`Пост ${i + 1} из ${items.length}…`, i / items.length);
+          const r = await api({ op: 'post', source: src, url: it.url, date: it.date, text: it.text });
+          posts++;
+          if (r.existed) continue; // уже импортирован раньше, медиа не дублируем
+          for (const path of it.files) {
+            const f = byPath.get(path);
+            if (!f) continue;
+            const fd = new FormData();
+            fd.set('post', r.id);
+            fd.set('file', f);
+            const up = await fetch('/api/admin/import', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ error: 'сеть' }));
+            if (up.added) /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name) ? videos++ : photos++;
+            else errors++;
+          }
+        }
+        await api({ op: 'done', source: src, file: fileName, posts, photos, videos });
+        say(`Готово: ${posts} постов${photos ? `, ${photos} фото` : ''}${videos ? `, ${videos} видео` : ''}${errors ? `. Не загрузились файлы: ${errors} (слишком большие или не тот формат)` : ''}`, 1);
+        setTimeout(() => location.reload(), errors ? 4000 : 1200);
+      } catch (e) {
+        say(`Ошибка: ${e instanceof Error ? e.message : e}`);
+        input.disabled = false;
+      }
+    });
+  }
+
+  // Список: отметки, счётчик, цена перевода и «Показать на сайте»
+  const form = document.querySelector<HTMLFormElement>('#im-bulk');
+  if (form) {
+    const boxes = [...form.querySelectorAll<HTMLInputElement>('input[name=ids]')];
+    const sel = form.querySelector<HTMLElement>('[data-sel]')!;
+    const cost = form.querySelector<HTMLElement>('[data-cost]')!;
+    const trBox = form.querySelector<HTMLInputElement>('[data-translate]')!;
+    const year = document.querySelector('.im-chips .is-active')?.textContent?.trim().slice(0, 4) ?? '';
+    const upd = () => {
+      const on = boxes.filter((b) => b.checked);
+      const need = on.filter((b) => b.dataset.tr === '1').length;
+      sel.textContent = `Выбрано ${on.length} ${on.length % 10 === 1 && on.length % 100 !== 11 ? 'пост' : 'постов'}${year ? ` за ${year}` : ''}`;
+      // ~600 токенов на пост в обе стороны у DeepSeek - доли цента
+      cost.textContent = need ? `• примерно $${Math.max(0.01, need * 0.0003).toFixed(2)}` : '• уже переведено';
+    };
+    form.querySelector<HTMLInputElement>('[data-all]')!.addEventListener('change', (e) => {
+      boxes.forEach((b) => (b.checked = (e.target as HTMLInputElement).checked));
+      upd();
+    });
+    boxes.forEach((b) => b.addEventListener('change', upd));
+    upd();
+    form.querySelector<HTMLButtonElement>('[data-show]')!.addEventListener('click', async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const on = boxes.filter((b) => b.checked);
+      if (!on.length) return;
+      btn.disabled = true;
+      let fails = 0;
+      for (const [i, b] of on.entries()) {
+        btn.textContent = `${i + 1} из ${on.length}…`;
+        try {
+          if (trBox.checked && b.dataset.tr === '1') await api({ op: 'translate', id: b.value });
+        } catch {
+          fails++; // перевод не вышел - пост всё равно покажем, переведёшь потом в редакторе
+        }
+        await api({ op: 'show', id: b.value }).catch(() => fails++);
+      }
+      btn.textContent = fails ? `Готово, с ошибками: ${fails}` : 'Готово';
+      setTimeout(() => location.reload(), 900);
+    });
+  }
+</script>
+
+<style>
+  .im-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .im-src { display: flex; flex-direction: column; gap: 12px; }
+  .im-src header { gap: 12px; }
+  .im-src .adm-filebtn { align-self: flex-start; }
+  .im-pair, .im-list { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .im-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .im-two .adm-soft-box { display: flex; flex-direction: column; gap: 8px; }
+  .im-two .adm-row { gap: 6px; }
+  .im-actions { justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+  .im-chips { gap: 8px; flex-wrap: wrap; }
+  .im-all { gap: 8px; margin-bottom: 8px; }
+  .im-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .im-row { display: flex; align-items: center; gap: 12px; }
+  .im-plats { display: flex; gap: 4px; flex: none; }
+  .im-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; }
+  .im-text .md-body-medium { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .im-bar {
+    position: sticky; bottom: 12px; margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px; border-radius: 16px; background: var(--md-inverse-surface, #2f312d); color: var(--md-inverse-on-surface, #f1f1eb);
+  }
+  .im-tr { gap: 6px; }
+  .im-cost { opacity: 0.75; }
+  .im-spacer { flex: 1; }
+  .im-light { color: inherit; }
+  .im-white { background: #fff; color: #1a1c19; }
+  @media (max-width: 900px) {
+    .im-grid, .im-two { grid-template-columns: 1fr; }
+    .im-bar { bottom: 8px; }
+  }
+</style>

@@ -176,7 +176,10 @@ const cards = view === 'site' ? (await Promise.all(posts.filter((p) => p.status 
 
   <div class="ps-count">
     <span class="adm-sub">{posts.length} {plural(posts.length)} • сначала новые</span>
-    {view === 'list' && <a class="adm-link" href={link({ select: select ? null : '' })}>{select ? 'Готово' : 'Выбрать несколько'}</a>}
+    <span class="adm-row" style="gap:16px">
+      <a class="adm-link" href="/admin/posts/import"><Icon name="download" size={18} />Импорт старых</a>
+      {view === 'list' && <a class="adm-link" href={link({ select: select ? null : '' })}>{select ? 'Готово' : 'Выбрать несколько'}</a>}
+    </span>
   </div>
 
   {

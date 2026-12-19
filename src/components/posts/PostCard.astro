@@ -15,24 +15,36 @@ const html = esc(p.text)
   .replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener nofollow">${u.replace(/^https?:\/\//, '').slice(0, 48)}</a>`)
   .replace(/\n/g, '<br>');
 const icon = { telegram: 'telegram', tiktok: 'tiktok' } as const;
-const linkIcon = (k: string) => (k === 'telegram' ? 'telegram' : k === 'x' ? 'x' : k === 'tiktok' ? 'tiktok' : k === 'youtube' ? 'youtube' : 'link') as 'telegram';
+const tiktokId = [p.sourceUrl, ...p.links.filter((l) => l.platform === 'tiktok').map((l) => l.url)].map((u) => u?.match(/tiktok\.com\/.*video\/(\d+)/)?.[1]).find(Boolean);
+const linkIcon = (k: string) => ({ telegram: 'telegram', x: 'x', tiktok: 'tiktok', youtube: 'youtube', bluesky: 'bluesky', instagram: 'instagram' } as Record<string, 'telegram'>)[k] ?? ('link' as 'telegram');
+// «Также в»: все копии поста плюс оригинал импорта, без повторов
+const also = [...p.links.map((l) => ({ key: l.platform as string, name: l.name, url: l.url })), ...(p.sourceUrl && !p.links.some((l) => l.url === p.sourceUrl) ? [{ key: p.source as string, name: p.source === 'tiktok' ? 'TikTok' : 'Telegram', url: p.sourceUrl }] : [])];
+const other = localizePath(`/posts/${p.id}`, lang === 'ru' ? 'en' : 'ru');
 const cols = Math.min(p.media.length, 2);
+const n = p.views >= 1000 ? `${(p.views / 1000).toFixed(1).replace('.0', '').replace('.', lang === 'ru' ? ',' : '.')}${lang === 'ru' ? ' тыс.' : 'K'}` : String(p.views);
 const views = lang === 'ru'
-  ? `${p.views} ${p.views % 10 === 1 && p.views % 100 !== 11 ? 'просмотр' : [2, 3, 4].includes(p.views % 10) && ![12, 13, 14].includes(p.views % 100) ? 'просмотра' : 'просмотров'}`
-  : `${p.views} ${p.views === 1 ? 'view' : 'views'}`;
+  ? `${n} ${p.views % 10 === 1 && p.views % 100 !== 11 ? 'просмотр' : [2, 3, 4].includes(p.views % 10) && ![12, 13, 14].includes(p.views % 100) ? 'просмотра' : 'просмотров'}`
+  : `${n} ${p.views === 1 ? 'view' : 'views'}`;
 ---
 
-<article class="card card--outlined post" id={`p-${p.id}`} data-post={p.id}>
+<article class="post" id={`p-${p.id}`} data-post={p.id}>
   <header class="post__head">
+    <span class="post__ava" aria-hidden="true"><Icon name="pets" size={20} /></span>
+    <span class="post__who">
+      <span class="md-title-small">Murkas</span>
+      <a class="post__date md-body-small" href={href}>{date}</a>
+    </span>
+    {p.pinned && !single && <span class="post__pin md-label-medium"><Icon name="push_pin" size={14} />{t('posts.pinned')}</span>}
+    {p.sensitive && <span class="post__cw md-body-small">{t('posts.cw')}</span>}
     {p.source !== 'studio' && (
-      <span class="post__source md-label-medium">
-        <Icon name={icon[p.source]} size={16} />
+      <span class="post__source md-label-large">
+        <Icon name={icon[p.source]} size={18} />
         {p.source === 'telegram' ? t('posts.fromTelegram') : t('posts.fromTiktok')}
       </span>
     )}
-    {p.pinned && !single && <span class="post__pin md-label-medium"><Icon name="push_pin" size={14} />{t('posts.pinned')}</span>}
-    <a class="post__date md-body-medium muted" href={href}>{date}</a>
   </header>
+
+  {p.text && <div class="post__text md-body-large" lang={p.lang} set:html={html} />}
 
   {p.media.length > 0 && (
     <div class:list={['post__media', `post__media--${cols}`, { 'is-sensitive': p.sensitive }]} data-sensitive={p.sensitive ? '' : undefined}>
@@ -46,8 +58,9 @@ const views = lang === 'ru'
       {!single && p.media.length > 4 && <a class="post__more md-title-medium" href={href}>+{p.media.length - 4}</a>}
       {p.sensitive && (
         <div class="post__veil">
-          <span class="md-title-medium">{t('posts.sensitive')}</span>
-          <span class="md-body-medium">{t('posts.sensitiveText')}</span>
+          <Icon name="visibility_off" size={36} />
+          <span class="md-title-small">{t('posts.sensitive')}</span>
+          <span class="md-body-small">{t('posts.sensitiveText')}</span>
           <button type="button" class="md-btn md-btn--tonal" data-reveal>{t('posts.show')}</button>
           {ask18 && <button type="button" class="link-btn post__adult md-label-large" data-adult>{t('posts.adult')}</button>}
         </div>
@@ -55,18 +68,25 @@ const views = lang === 'ru'
     </div>
   )}
 
-  {p.text && <div class="post__text md-body-large" lang={p.lang} set:html={html} />}
-  {p.auto && <p class="md-body-small muted post__auto"><Icon name="translate" size={14} />{p.lang === 'en' ? t('posts.auto') : t('posts.autoRu')}</p>}
-  {p.tags.length > 0 && <p class="post__tags md-body-medium">{p.tags.map((x) => `#${x}`).join(' ')}</p>}
+  {
+    // импорт из TikTok: видео там, а у нас его плеер
+    tiktokId && !p.media.length && (
+      <div class="post__tiktok">
+        <iframe src={`https://www.tiktok.com/player/v1/${tiktokId}?description=0&music_info=0`} title="TikTok" loading="lazy" allow="fullscreen; encrypted-media" />
+      </div>
+    )
+  }
+
+  {p.tags.length > 0 && <p class="post__tags md-label-large">{p.tags.map((x) => `#${x}`).join(' ')}</p>}
 
   <footer class="post__foot">
-    {p.links.length > 0 && (
-      <span class="post__links md-label-large">
-        <span class="muted">{t('posts.also')}</span>
-        {p.links.map((l) => <a class="chip chip--square" href={l.url} target="_blank" rel="noopener"><Icon name={linkIcon(l.platform)} size={16} />{l.name.replace('-канал', '')}</a>)}
-        {p.sourceUrl && <a class="chip chip--square" href={p.sourceUrl} target="_blank" rel="noopener"><Icon name="open_in_new" size={16} />{p.source === 'tiktok' ? 'TikTok' : 'Telegram'}</a>}
+    {also.length > 0 && (
+      <span class="post__links">
+        <span class="md-body-small">{t('posts.also')}</span>
+        {also.map((l) => <a class="post__dot" href={l.url} target="_blank" rel="noopener" title={l.name} aria-label={l.name}><Icon name={linkIcon(l.key)} size={16} /></a>)}
       </span>
     )}
-    <span class="post__views md-label-medium muted"><Icon name="visibility" size={16} />{views}</span>
+    <span class="post__views md-label-medium"><Icon name="visibility" size={16} />{views}</span>
+    {p.auto && <span class="post__auto md-label-medium">{t('posts.autoShort')} · <a href={other} lang={lang === 'ru' ? 'en' : 'ru'}>{t('posts.original')}</a></span>}
   </footer>
 </article>

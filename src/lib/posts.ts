@@ -48,10 +48,23 @@ async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
 
 export const PER_PAGE = 15;
 
-export async function listPosts(lang: Lang, page = 0) {
+export type FeedFilter = 'video' | 'photo' | 'text' | '';
+
+/** Лента: фильтр по виду поста и поиск по тексту и тегам */
+export async function listPosts(lang: Lang, page = 0, f: FeedFilter = '', q = '') {
+  const where = [`status = 'published'`];
+  const args: unknown[] = [];
+  if (f === 'video') where.push(`(EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id AND m.kind = 'video') OR EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = posts.id AND t.platform = 'tiktok' AND t.status = 'done') OR source = 'tiktok')`);
+  if (f === 'photo') where.push(`EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id AND m.kind = 'image')`);
+  if (f === 'text') where.push(`NOT EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id) AND source != 'tiktok'`);
+  const needle = q.trim().replace(/^#/, '').toLowerCase().slice(0, 60);
+  if (needle) {
+    where.push(`(lower(coalesce(text_ru, '')) LIKE ?1 OR lower(coalesce(text_en, '')) LIKE ?1 OR lower(coalesce(tags, '')) LIKE ?1)`);
+    args.push(`%${needle.replace(/[%_]/g, '')}%`);
+  }
   const { results } = await env.DB.prepare(
-    `SELECT * FROM posts WHERE status = 'published' ORDER BY pinned DESC, published_at DESC LIMIT ? OFFSET ?`,
-  ).bind(PER_PAGE + 1, page * PER_PAGE).all<Row>();
+    `SELECT * FROM posts WHERE ${where.join(' AND ')} ORDER BY pinned DESC, published_at DESC LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`,
+  ).bind(...args).all<Row>();
   const more = results.length > PER_PAGE;
   return { posts: await hydrate(results.slice(0, PER_PAGE), lang), more };
 }
