@@ -56,7 +56,13 @@ async function saveAll(f: FormData): Promise<Full> {
   if (has('author_on')) {
     const a = String(f.get('author') ?? '');
     const ok = !a || (await env.DB.prepare(`SELECT 1 FROM authors WHERE id = ?`).bind(a).first());
-    if (ok) await env.DB.prepare(`UPDATE posts SET author_id = ?, fwd_from = ? WHERE id = ?`).bind(a || null, str(f, 'fwd_from', 80), id).run();
+    if (ok) {
+      const cur = await env.DB.prepare(`SELECT author_id, fwd_from FROM posts WHERE id = ?`).bind(id).first<{ author_id: string | null; fwd_from: string | null }>();
+      const fwd = str(f, 'fwd_from', 80);
+      const changed = (cur?.author_id ?? '') !== a;
+      await env.DB.prepare(`UPDATE posts SET author_id = ?, author_manual = CASE WHEN ? THEN 1 ELSE author_manual END, fwd_from = ?, fwd_id = CASE WHEN ? THEN fwd_id ELSE NULL END WHERE id = ?`)
+        .bind(a || null, changed ? 1 : 0, fwd, fwd && fwd === cur?.fwd_from ? 1 : 0, id).run();
+    }
   }
   full = (await getPost(id))!;
   return full;

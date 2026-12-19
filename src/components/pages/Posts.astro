@@ -18,7 +18,7 @@ const { lang, id, author: authorId } = Astro.props;
 const t = useTranslations(lang);
 const sp = Astro.url.searchParams;
 const page = Math.max(0, Number(sp.get('page') ?? 0) || 0);
-const f = (['video', 'photo', 'text'].includes(sp.get('f') ?? '') ? sp.get('f') : '') as FeedFilter;
+const f = (['video', 'photo', 'text', 'reposts'].includes(sp.get('f') ?? '') ? sp.get('f') : '') as FeedFilter;
 const q = (sp.get('q') ?? '').slice(0, 60);
 let posts: PublicPost[] = [];
 let more = false;
@@ -55,7 +55,7 @@ const url = (ch: Record<string, string | number | null>) => {
   const s = u.toString();
   return s ? `${base}?${s}` : base;
 };
-const filters: [FeedFilter, string][] = [['', t('posts.fAll')], ['video', t('posts.fVideo')], ['photo', t('posts.fPhoto')], ['text', t('posts.fText')]];
+const filters: [FeedFilter, string][] = [['', t('posts.fAll')], ['video', t('posts.fVideo')], ['photo', t('posts.fPhoto')], ['text', t('posts.fText')], ['reposts', t('posts.fReposts')]];
 
 // «Кто ещё пишет»: Murkas и друзья со страницами
 const friends = !id ? await listAuthors(lang, false, authorId) : [];

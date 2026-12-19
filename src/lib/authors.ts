@@ -5,6 +5,7 @@ import type { Lang } from './posts-core';
 export type AuthorRow = {
   id: string; name: string; name_en: string | null; bio_ru: string | null; bio_en: string | null;
   avatar: string | null; links: string | null; parody: number; page: number; aliases: string | null; created_at: string;
+  tg_id: string | null; auto: number;
 };
 export type Author = {
   id: string; name: string; initial: string; bio: string | null; avatar: string | null; parody: boolean; page: boolean;
@@ -60,24 +61,43 @@ export const slugify = (s: string) =>
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const SELF = 'import:self';
+/** Имена и ID аккаунтов, которые на самом деле Рома (кнопка «Это я») */
 export const selfNames = async () => ((await env.SETTINGS.get(SELF, { type: 'json' })) as string[] | null) ?? [];
-export async function addSelf(name: string) {
+export async function addSelf(...names: (string | null | undefined)[]) {
   const s = await selfNames();
-  if (!s.includes(norm(name))) s.push(norm(name));
-  await env.SETTINGS.put(SELF, JSON.stringify(s.slice(-200)));
+  for (const n of names) if (n && !s.includes(norm(n))) s.push(norm(n));
+  await env.SETTINGS.put(SELF, JSON.stringify(s.slice(-300)));
 }
 
-/** Найти автора по имени из выгрузки или завести нового. null - это сам Murkas */
-export async function resolveAuthor(raw: string): Promise<string | null> {
+/**
+ * Автор поста из выгрузки: по ID аккаунта (from_id), а если его нет - по подписи.
+ * null - это сам Murkas. Новый автор заводится с подписью как именем, потом его можно переименовать.
+ */
+export async function resolveAuthor(raw: string, tgId?: string | null, self?: string[]): Promise<string | null> {
   const name = raw.trim().slice(0, 80);
-  if (!name) return null;
-  const n = norm(name);
-  if ((await selfNames()).includes(n) || n === 'murkas' || n === 'муркас') return null;
-  const { results } = await env.DB.prepare(`SELECT id, name, name_en, aliases FROM authors`).all<AuthorRow>();
-  const hit = results.find((a) => norm(a.name) === n || norm(a.name_en ?? '') === n || parseJson<string[]>(a.aliases, []).some((x) => norm(x) === n));
-  if (hit) return hit.id;
-  let id = slugify(name);
-  for (let k = 2; results.some((a) => a.id === id); k++) id = `${slugify(name)}-${k}`;
-  await env.DB.prepare(`INSERT INTO authors (id, name, aliases) VALUES (?, ?, ?)`).bind(id, name, JSON.stringify([name])).run();
-  return id;
+  const id = tgId && /^user\d+$/.test(tgId) ? tgId : null;
+  if (!name && !id) return null;
+  const me = self ?? (await selfNames());
+  if ((id && me.includes(id)) || (!id && (me.includes(norm(name)) || ['murkas', 'муркас'].includes(norm(name))))) return null;
+  const { results } = await env.DB.prepare(`SELECT id, name, name_en, aliases, tg_id FROM authors`).all<AuthorRow>();
+  const al = (a: AuthorRow) => parseJson<string[]>(a.aliases, []);
+  const hit = id
+    ? results.find((a) => a.tg_id === id || al(a).includes(id))
+    : results.find((a) => !a.tg_id && (norm(a.name) === norm(name) || al(a).some((x) => norm(x) === norm(name))));
+  if (hit) {
+    // новая подпись того же человека - запомнить как вариант имени
+    if (name && !al(hit).includes(name) && norm(hit.name) !== norm(name))
+      await env.DB.prepare(`UPDATE authors SET aliases = ? WHERE id = ?`).bind(JSON.stringify([...al(hit), name].slice(-30)), hit.id).run();
+    return hit.id;
+  }
+  const base = slugify(name || id!);
+  let slug = base;
+  for (let k = 2; results.some((a) => a.id === slug); k++) slug = `${base}-${k}`;
+  await env.DB.prepare(`INSERT INTO authors (id, name, aliases, tg_id, auto) VALUES (?, ?, ?, ?, 1)`).bind(slug, name || id, JSON.stringify(name ? [name] : []), id).run();
+  return slug;
+}
+
+/** Источник репоста: запомнить имя, вернуть признак «бот» */
+export async function upsertSource(id: string, name: string) {
+  await env.DB.prepare(`INSERT INTO sources (id, name) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name`).bind(id, name.slice(0, 80)).run();
 }

@@ -34,7 +34,7 @@ const res = await handlePost(Astro, {
       const a = String(f.get('author') ?? '');
       if (!ids.length) return { ok: false, text: 'Ничего не отмечено' };
       if (a && !(await env.DB.prepare(`SELECT 1 FROM authors WHERE id = ?`).bind(a).first())) return { ok: false, text: 'Нет такого автора' };
-      await env.DB.batch(ids.map((id) => env.DB.prepare(`UPDATE posts SET author_id = ? WHERE id = ? AND source != 'studio'`).bind(a || null, id)));
+      await env.DB.batch(ids.map((id) => env.DB.prepare(`UPDATE posts SET author_id = ?, author_manual = 1 WHERE id = ? AND source != 'studio'`).bind(a || null, id)));
       return a ? `Автор поставлен: ${ids.length}` : `Снова от Murkas: ${ids.length}`;
     }
     const st = oneOf(arg, ['hidden', 'published'] as const);
@@ -199,8 +199,8 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
   const flat = (t: TgText | undefined) =>
     typeof t === 'string' ? t : (t ?? []).map((x) => (typeof x === 'string' ? x : x.type === 'text_link' && x.href ? `[${x.text}](${x.href})` : x.text)).join('');
 
-  type Msg = { id: number; type: string; date: string; date_unixtime?: string; text?: TgText; photo?: string; file?: string; media_type?: string; mime_type?: string; forwarded_from?: string; author?: string };
-  type Item = { url: string; date: number; text: string; files: string[]; author?: string; fwd?: string };
+  type Msg = { id: number; type: string; date: string; date_unixtime?: string; text?: TgText; photo?: string; file?: string; media_type?: string; mime_type?: string; forwarded_from?: string; forwarded_from_id?: string; author?: string; from_id?: string };
+  type Item = { url: string; date: number; text: string; files: string[]; author?: string; fromId?: string; fwd?: string; fwdId?: string };
 
   function telegramItems(j: { id?: number; messages?: Msg[] }, channel: string): Item[] {
     const out: Item[] = [];
@@ -220,7 +220,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
         continue;
       }
       const url = channel ? `https://t.me/${channel}/${m.id}` : `https://t.me/c/${j.id ?? 0}/${m.id}`;
-      last = { url, date: ts, text, files, author: m.author, fwd: m.forwarded_from };
+      last = { url, date: ts, text, files, author: m.author, fromId: m.from_id, fwd: m.forwarded_from, fwdId: m.forwarded_from_id };
       lastTs = ts;
       out.push(last);
     }
@@ -270,6 +270,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
       let posts = 0, photos = 0, videos = 0, errors = 0, fileName = '';
       try {
         let items: Item[];
+        let channelId = '';
         const byPath = new Map<string, File>();
         if (src === 'telegram') {
           const json = files.find((f) => /(^|\/)result\.json$/.test(f.webkitRelativePath || f.name));
@@ -277,7 +278,9 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
           const root = (json.webkitRelativePath || '').replace(/result\.json$/, '');
           for (const f of files) byPath.set((f.webkitRelativePath || f.name).slice(root.length), f);
           fileName = 'result.json';
-          items = telegramItems(JSON.parse(await json.text()), card.dataset.channel ?? '');
+          const data = JSON.parse(await json.text());
+          channelId = String(data.id ?? '');
+          items = telegramItems(data, card.dataset.channel ?? '');
         } else {
           fileName = files[0].name;
           items = tiktokItems(JSON.parse(await files[0].text()));
@@ -285,7 +288,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
         if (!items.length) throw new Error('Постов в файле не нашлось');
         for (const [i, it] of items.entries()) {
           say(`Пост ${i + 1} из ${items.length}…`, i / items.length);
-          const r = await api({ op: 'post', source: src, url: it.url, date: it.date, text: it.text, author: it.author, fwd: it.fwd });
+          const r = await api({ op: 'post', source: src, url: it.url, date: it.date, text: it.text, author: it.author, fromId: it.fromId, fwd: it.fwd, fwdId: it.fwdId, channel: channelId });
           posts++;
           if (r.existed) continue; // уже импортирован раньше, медиа не дублируем
           for (const path of it.files) {

@@ -10,13 +10,13 @@ export type PublicPost = {
   links: { platform: PlatformKey; name: string; url: string }[];
   /** null - Murkas */
   author: Author | null;
-  fwd: string | null;
+  fwd: { name: string; bot: boolean } | null;
 };
 
 type Row = {
   id: string; lang: Lang; text_ru: string | null; text_en: string | null; translation: string; tags: string | null;
   sensitive: number; pinned: number; source: PublicPost['source']; source_url: string | null; published_at: string; views: number; tg_views: number | null;
-  author_id: string | null; fwd_from: string | null;
+  author_id: string | null; fwd_from: string | null; fwd_id: string | null;
 };
 
 async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
@@ -30,6 +30,10 @@ async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
   const media = m.results as { post_id: string; kind: 'image' | 'video'; r2_key: string }[];
   const links = t.results as { post_id: string; platform: PlatformKey; url: string }[];
   const authors = await authorsByIds(rows.map((r) => r.author_id ?? ''), lang);
+  const srcIds = [...new Set(rows.map((r) => r.fwd_id).filter(Boolean))] as string[];
+  const bots = new Set(
+    srcIds.length ? (await env.DB.prepare(`SELECT id FROM sources WHERE bot = 1 AND id IN (${srcIds.map(() => '?').join(',')})`).bind(...srcIds).all<{ id: string }>()).results.map((x) => x.id) : [],
+  );
   return rows.map((r) => {
     const own = r.lang === lang;
     const has = lang === 'ru' ? !!r.text_ru : !!r.text_en;
@@ -49,14 +53,14 @@ async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
       media: media.filter((x) => x.post_id === r.id).map((x) => ({ kind: x.kind, file: x.r2_key.split('/').pop()! })),
       links: links.filter((x) => x.post_id === r.id).map((x) => ({ platform: x.platform, name: platform(x.platform)?.name ?? x.platform, url: x.url })),
       author: (r.author_id && authors.get(r.author_id)) || null,
-      fwd: r.fwd_from,
+      fwd: r.fwd_from ? { name: r.fwd_from, bot: !!r.fwd_id && bots.has(r.fwd_id) } : null,
     };
   });
 }
 
 export const PER_PAGE = 15;
 
-export type FeedFilter = 'video' | 'photo' | 'text' | '';
+export type FeedFilter = 'video' | 'photo' | 'text' | 'reposts' | '';
 
 /** Лента: фильтр по виду поста и поиск по тексту и тегам */
 export async function listPosts(lang: Lang, page = 0, f: FeedFilter = '', q = '', author = '') {
@@ -65,6 +69,7 @@ export async function listPosts(lang: Lang, page = 0, f: FeedFilter = '', q = ''
   if (author) { where.push(`author_id = ?${args.length + 1}`); args.push(author); }
   if (f === 'video') where.push(`(EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id AND m.kind = 'video') OR EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = posts.id AND t.platform = 'tiktok' AND t.status = 'done') OR source = 'tiktok')`);
   if (f === 'photo') where.push(`EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id AND m.kind = 'image')`);
+  if (f === 'reposts') where.push(`fwd_from IS NOT NULL`);
   if (f === 'text') where.push(`NOT EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id) AND source != 'tiktok'`);
   const needle = q.trim().replace(/^#/, '').toLowerCase().slice(0, 60);
   if (needle) {

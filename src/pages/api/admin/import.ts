@@ -2,7 +2,7 @@
 // Доступ - как у всей админки: Cloudflare Access в middleware.
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { importOne, setInfo } from '../../../lib/admin/importer';
+import { importOne, setInfo, cleanupAuthors } from '../../../lib/admin/importer';
 import { addMedia, translate, loadConfig, getPost } from '../../../lib/admin/studio';
 
 export const prerender = false;
@@ -25,10 +25,11 @@ export const POST: APIRoute = async ({ request }) => {
       const url = String(b.url ?? '');
       const date = Number(b.date);
       if (!/^https:\/\/(t\.me|www\.tiktok\.com)\//.test(url) || !Number.isFinite(date)) return json({ error: 'плохие данные' }, 400);
-      return json(await importOne({ source, url, date, text: String(b.text ?? '').slice(0, 8000), author: String(b.author ?? ''), fwd: String(b.fwd ?? '') }));
+      return json(await importOne({ source, url, date, text: String(b.text ?? '').slice(0, 8000), author: String(b.author ?? ''), fromId: String(b.fromId ?? ''), fwd: String(b.fwd ?? ''), fwdId: String(b.fwdId ?? ''), channel: String(b.channel ?? '') }));
     }
     if (b.op === 'done') {
       const source = b.source === 'tiktok' ? 'tiktok' : 'telegram';
+      if (source === 'telegram') await cleanupAuthors();
       await setInfo(source, { at: new Date().toISOString(), file: String(b.file ?? '').slice(0, 80), posts: Number(b.posts) || 0, photos: Number(b.photos) || 0, videos: Number(b.videos) || 0 });
       return json({ ok: true });
     }

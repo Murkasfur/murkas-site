@@ -64,7 +64,7 @@ const viewerItems = photos.map((m, i) => ({
     }
     <span class="post__who">
       {authorHref ? <a class="post__name md-title-small" href={authorHref}>{who}</a> : <span class="post__name md-title-small">{who}</span>}
-      {p.fwd && <span class="post__fwd md-body-small">{t('posts.fwd')} {p.fwd}</span>}
+      {p.fwd && <span class="post__fwd md-body-small"><Icon name="reply" size={14} class="post__fwd-i" />{t('posts.fwd')} {p.fwd.name}{p.fwd.bot && <span class="post__bot md-label-small">{t('posts.bot')}</span>}</span>}
       <a class="post__date md-body-small" href={href}>{date}</a>
     </span>
     {p.pinned && !single && <span class="post__pin md-label-medium"><Icon name="push_pin" size={14} />{t('posts.pinned')}</span>}
@@ -215,7 +215,9 @@ const viewerItems = photos.map((m, i) => ({
   .post__ava.is-parody { background: var(--md-primary-container); color: var(--md-on-primary-container); }
   .post__name { color: var(--md-on-surface); text-decoration: none; width: fit-content; }
   a.post__name:hover { color: var(--md-primary); }
-  .post__fwd { color: var(--md-primary); }
+  .post__fwd { display: inline-flex; align-items: center; gap: 4px; color: var(--md-primary); }
+  .post__fwd-i { transform: scaleX(-1); }
+  .post__bot { padding: 1px 6px; border-radius: 6px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
   .post__parody { padding: 4px 10px; border-radius: 8px; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); white-space: nowrap; }
   .post__who { display: grid; gap: 2px; flex: 1; min-width: 0; }
   .post__date { color: var(--md-on-surface-variant); text-decoration: none; width: fit-content; }

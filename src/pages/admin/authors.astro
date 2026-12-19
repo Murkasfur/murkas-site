@@ -36,9 +36,10 @@ const res = await handlePost(Astro, {
       const [a, b] = l.includes('|') ? l.split('|').map((x) => x.trim()) : [l.replace(/^https?:\/\/(www\.)?/, '').split('/')[0], l];
       return { label: a.slice(0, 40), url: b };
     }).filter((l) => /^https?:\/\/\S+$/.test(l.url)).slice(0, 10);
-    const aliases = [...new Set([name, ...lines(str(f, 'aliases', 2000))])].slice(0, 30);
+    const ids = (JSON.parse(row.aliases ?? '[]') as string[]).filter((x) => /^user\d+$/.test(x));
+    const aliases = [...new Set([name, ...lines(str(f, 'aliases', 2000)), ...ids])].slice(0, 40);
     await env.DB.prepare(
-      `UPDATE authors SET id = ?, name = ?, name_en = ?, bio_ru = ?, bio_en = ?, links = ?, parody = ?, page = ?, aliases = ? WHERE id = ?`,
+      `UPDATE authors SET id = ?, name = ?, name_en = ?, bio_ru = ?, bio_en = ?, links = ?, parody = ?, page = ?, aliases = ?, auto = 0 WHERE id = ?`,
     ).bind(slug, name, str(f, 'name_en', 80), str(f, 'bio_ru', 600), str(f, 'bio_en', 600), JSON.stringify(links), f.get('parody') === '1' ? 1 : 0, f.get('page') === '1' ? 1 : 0, JSON.stringify(aliases), id).run();
     if (slug !== id) await env.DB.prepare(`UPDATE posts SET author_id = ? WHERE author_id = ?`).bind(slug, id).run();
     return { text: 'Сохранило', to: `/admin/authors?id=${slug}` };
@@ -71,10 +72,11 @@ const res = await handlePost(Astro, {
     const into = String(f.get('into') ?? '');
     const a = await getRow(id), b = await getRow(into);
     if (!a || !b || a.id === b.id) return { ok: false, text: 'Выбери, с кем склеить' };
-    const al = [...new Set([...JSON.parse(b.aliases ?? '[]'), ...JSON.parse(a.aliases ?? '[]'), a.name])];
+    // ID аккаунта склеенного тоже запоминаем, чтобы импорт потом нёс его посты сюда
+    const al = [...new Set([...JSON.parse(b.aliases ?? '[]'), ...JSON.parse(a.aliases ?? '[]'), a.name, ...(a.tg_id ? [a.tg_id] : [])])];
     await env.DB.batch([
       env.DB.prepare(`UPDATE posts SET author_id = ? WHERE author_id = ?`).bind(b.id, a.id),
-      env.DB.prepare(`UPDATE authors SET aliases = ? WHERE id = ?`).bind(JSON.stringify(al), b.id),
+      env.DB.prepare(`UPDATE authors SET aliases = ?, auto = 0 WHERE id = ?`).bind(JSON.stringify(al), b.id),
       env.DB.prepare(`DELETE FROM authors WHERE id = ?`).bind(a.id),
     ]);
     return { text: `Склеено с «${b.name}»`, to: `/admin/authors?id=${b.id}` };
@@ -82,13 +84,37 @@ const res = await handlePost(Astro, {
   async me(f) {
     const a = await getRow(String(f.get('id') ?? ''));
     if (!a) return { ok: false, text: 'Нет такого автора' };
-    for (const n of [a.name, ...JSON.parse(a.aliases ?? '[]')]) await addSelf(n);
+    await addSelf(a.name, a.tg_id, ...JSON.parse(a.aliases ?? '[]'));
     await env.DB.batch([
       env.DB.prepare(`UPDATE posts SET author_id = NULL WHERE author_id = ?`).bind(a.id),
+      // пересылки от самого себя - не репосты
+      env.DB.prepare(`UPDATE posts SET fwd_from = NULL, fwd_id = NULL WHERE fwd_id IS NOT NULL AND fwd_id = ?`).bind(a.tg_id ?? '-'),
       env.DB.prepare(`DELETE FROM authors WHERE id = ?`).bind(a.id),
     ]);
     if (a.avatar) await dropImage(a.avatar.split('/').pop());
     return { text: 'Понял, это ты. Посты снова от Murkas, при следующем импорте это имя тоже будет твоим', to: '/admin/authors' };
+  },
+  async bulk(f, arg) {
+    const ids = f.getAll('ids').map(String).filter((x) => ID.test(x)).slice(0, 100);
+    if (!ids.length) return { ok: false, text: 'Ничего не отмечено' };
+    for (const id of ids) {
+      const a = await getRow(id);
+      if (!a) continue;
+      if (arg === 'me') await addSelf(a.name, a.tg_id, ...JSON.parse(a.aliases ?? '[]'));
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE posts SET author_id = NULL WHERE author_id = ?`).bind(a.id),
+        env.DB.prepare(`UPDATE posts SET fwd_from = NULL, fwd_id = NULL WHERE ? AND fwd_id IS NOT NULL AND fwd_id = ?`).bind(arg === 'me' ? 1 : 0, a.tg_id ?? '-'),
+        env.DB.prepare(`DELETE FROM authors WHERE id = ?`).bind(a.id),
+      ]);
+      if (a.avatar) await dropImage(a.avatar.split('/').pop());
+    }
+    return arg === 'me' ? `Понял, это всё ты (${ids.length}). Их посты снова от Murkas` : `Удалено авторов: ${ids.length}`;
+  },
+  async bots(f) {
+    const on = new Set(f.getAll('bot').map(String));
+    const { results } = await env.DB.prepare(`SELECT id FROM sources`).all<{ id: string }>();
+    await env.DB.batch(results.map((r) => env.DB.prepare(`UPDATE sources SET bot = ? WHERE id = ?`).bind(on.has(r.id) ? 1 : 0, r.id)));
+    return 'Сохранило, отмеченные помечены как боты';
   },
   async delete(f) {
     const a = await getRow(String(f.get('id') ?? ''));
@@ -108,12 +134,15 @@ const { results: list } = await env.DB.prepare(
           (SELECT count(*) FROM posts p WHERE p.author_id = a.id AND p.status = 'published') AS live
    FROM authors a ORDER BY n DESC, a.name`,
 ).all<AuthorRow & { n: number; live: number }>();
+const { results: sources } = await env.DB.prepare(
+  `SELECT s.*, (SELECT count(*) FROM posts p WHERE p.fwd_id = s.id) AS n FROM sources s WHERE EXISTS (SELECT 1 FROM posts p WHERE p.fwd_id = s.id) ORDER BY n DESC, s.name`,
+).all<{ id: string; name: string; bot: number; n: number }>();
 const selId = Astro.url.searchParams.get('id');
 const sel = list.find((a) => a.id === selId) ?? null;
 const initial = (n: string) => [...n.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '?';
 const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'пост' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'поста' : 'постов');
 const linksText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as { label: string; url: string }[]).map((l) => `${l.label} | ${l.url}`).join('\n'); } catch { return ''; } };
-const aliasText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as string[]).join('\n'); } catch { return ''; } };
+const aliasText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as string[]).filter((x) => !/^user\d+$/.test(x)).join('\n'); } catch { return ''; } };
 ---
 
 <AdminLayout title="Авторы" active="authors">
@@ -121,15 +150,26 @@ const aliasText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as
 
   <div class="adm-split">
     <div class="adm-rows">
+      {list[0]?.auto && list[0].n > 20 && (
+        <p class="adm-warn-box"><Icon name="warning" size={18} />У «{list[0].name}» больше всего постов. Если это ты, открой и нажми «Это я»: его посты станут от Murkas, а пересылки от тебя перестанут считаться репостами.</p>
+      )}
+      <form method="post" id="au-bulk" class="au-bulk">
+        <span class="adm-sub">Отметь галочками, что сделать сразу с несколькими:</span>
+        <button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="bulk:me" data-confirm="Отмеченные - это ты? Они пропадут из авторов, их посты станут от Murkas.">Это всё я</button>
+        <button class="md-btn md-btn--text md-btn--sm" name="_action" value="bulk:delete" data-confirm="Удалить отмеченных авторов? Посты останутся и станут от Murkas.">Удалить</button>
+      </form>
       {list.map((a) => (
+        <div class="au-line">
+        <input type="checkbox" name="ids" value={a.id} form="au-bulk" aria-label={`Отметить ${a.name}`} />
         <a class:list={['adm-item', 'au-row', { 'is-selected': sel?.id === a.id }]} href={`/admin/authors?id=${a.id}`}>
           <span class:list={['au-ava', a.parody ? 'is-parody' : 'is-friend']}>{a.avatar ? <img src={`/media/${a.avatar.split('/').pop()}?w=400`} alt="" /> : initial(a.name)}</span>
           <span class="adm-row__main">
             <span class="md-title-small">{a.name}{a.name_en ? ` / ${a.name_en}` : ''}</span>
-            <span class="adm-sub">{a.n} {plural(a.n)}{a.n !== a.live ? `, на сайте ${a.live}` : ''} • {a.page ? `/posts/by/${a.id}` : 'без страницы'}</span>
+            <span class="adm-sub">{a.n} {plural(a.n)}{a.n !== a.live ? `, на сайте ${a.live}` : ''} • {a.page ? `/posts/by/${a.id}` : 'без страницы'}{a.tg_id ? ` • ID ${a.tg_id.replace('user', '')}` : ''}</span>
           </span>
           {a.parody ? <span class="adm-pill is-ok">Пародия</span> : null}
         </a>
+        </div>
       ))}
       {!list.length && <p class="adm-dashed adm-sub">Авторов пока нет. Они появятся после импорта из Telegram или добавь вручную.</p>}
 
@@ -139,6 +179,23 @@ const aliasText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as
         <label class="adm-toggle"><span>Пародийный аккаунт<small>На постах и странице будет плашка «Пародия»</small></span><span class="adm-switch"><input type="checkbox" name="parody" value="1" /><span class="adm-switch__track" /></span></label>
         <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled" name="_action" value="create"><Icon name="add" size={18} />Добавить</button></div>
       </form>
+
+      {sources.length > 0 && (
+        <form method="post" class="adm-card au-new">
+          <h2 class="md-title-medium">Откуда пересылали</h2>
+          <p class="adm-sub">Репосты - не авторы. На посте пишется «Переслано от …», в ленте есть фильтр «Репосты». Отметь ботов, у них будет плашка «бот».</p>
+          <ul class="au-src">
+            {sources.map((x) => (
+              <li><label class="adm-row" style="gap:10px">
+                <input type="checkbox" name="bot" value={x.id} checked={!!x.bot} />
+                <span class="adm-row__main"><span class="md-title-small">{x.name}</span><span class="adm-sub">{x.n} {plural(x.n)} • {x.id.startsWith('channel') ? 'канал' : x.id.startsWith('user') ? 'аккаунт' : 'без ID'}</span></span>
+                {x.bot ? <span class="adm-pill">бот</span> : null}
+              </label></li>
+            ))}
+          </ul>
+          <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled" name="_action" value="bots">Сохранить</button></div>
+        </form>
+      )}
     </div>
 
     <aside>
@@ -207,4 +264,8 @@ const aliasText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as
   .au-ava--big { width: 72px; height: 72px; font-size: 32px; }
   .au-form { display: grid; gap: 12px; }
   .au-new { margin-top: 16px; }
+  .au-bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .au-line { display: flex; align-items: center; gap: 10px; }
+  .au-line > .adm-item { flex: 1; min-width: 0; }
+  .au-src { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 </style>
