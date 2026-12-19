@@ -12,6 +12,8 @@ export type ImportItem = {
   author?: string; fromId?: string;
   /** откуда переслано: имя и ID; channel - ID самого канала, чтобы не считать репостом пересылку своего */
   fwd?: string; fwdId?: string; channel?: string;
+  /** для вебхука: сразу на сайт и id альбома */
+  status?: 'hidden' | 'published'; tgGroup?: string;
 };
 
 const KEY = 'import:info';
@@ -55,8 +57,8 @@ export async function importOne(it: ImportItem): Promise<{ id: string; existed: 
   const id = shortId(8);
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO posts (id, status, source, source_url, lang, text_ru, text_en, tags, translation, published_at, created_at, author_id, fwd_from, fwd_id) VALUES (?, 'hidden', ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`,
-    ).bind(id, it.source, it.url, lang, lang === 'ru' ? text || null : null, lang === 'en' ? text || null : null, tags, sqlDate(it.date), sqlDate(it.date), authorId, fwd, srcId),
+      `INSERT INTO posts (id, status, source, source_url, lang, text_ru, text_en, tags, translation, published_at, created_at, author_id, fwd_from, fwd_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`,
+    ).bind(id, it.status ?? 'hidden', it.source, it.url, lang, lang === 'ru' ? text || null : null, lang === 'en' ? text || null : null, tags, sqlDate(it.date), sqlDate(it.date), authorId, fwd, srcId),
     ...PLATFORMS.map((pl) =>
       env.DB.prepare(`INSERT INTO post_targets (post_id, platform, enabled, lang, status, url) VALUES (?, ?, ?, ?, ?, ?)`).bind(
         id, pl.key, pl.key === it.source ? 1 : 0, lang, pl.key === it.source ? 'done' : 'idle', pl.key === it.source ? it.url : null,

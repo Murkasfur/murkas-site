@@ -83,7 +83,7 @@ export async function resolveAuthor(raw: string, tgId?: string | null, self?: st
   const al = (a: AuthorRow) => parseJson<string[]>(a.aliases, []);
   const hit = id
     ? results.find((a) => a.tg_id === id || al(a).includes(id))
-    : results.find((a) => !a.tg_id && (norm(a.name) === norm(name) || al(a).some((x) => norm(x) === norm(name))));
+    : results.find((a) => norm(a.name) === norm(name) || al(a).some((x) => norm(x) === norm(name)));
   if (hit) {
     // новая подпись того же человека - запомнить как вариант имени
     if (name && !al(hit).includes(name) && norm(hit.name) !== norm(name))

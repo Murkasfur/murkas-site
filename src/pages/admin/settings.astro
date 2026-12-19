@@ -1,6 +1,7 @@
 ---
 // Настройки: подключения платформ, пресеты, ИИ, загрузки гостей, 18+, доступ.
 // Ключи живут в секретах воркера и здесь не показываются, только «есть / нет».
+import { hookInfo, hookOn, hookOff, notes as tgNotes } from '../../lib/admin/tgsync';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import Icon from '../../components/Icon.astro';
 import { handlePost, str, num, patchSettings, loadSettings } from '../../lib/admin/kit';
@@ -22,6 +23,15 @@ async function patch(fn: (c: StudioConfig) => void) {
 const keys = PLATFORMS.map((p) => p.key);
 
 const res = await handlePost(Astro, {
+  async hook(_f, arg) {
+    try {
+      if (arg === 'off') { await hookOff(); return 'Больше не подтягиваю посты из канала'; }
+      await hookOn();
+      return 'Готово: новые посты из канала будут появляться на сайте с переводом';
+    } catch (e) {
+      return { ok: false, text: e instanceof Error ? e.message : 'Не вышло' };
+    }
+  },
   async accounts(f) {
     const tg = (str(f, 'tgChannel', 80) ?? '').replace(/^https:\/\/t\.me\//, '@');
     if (tg && !/^(@[A-Za-z0-9_]{4,}|-100\d{5,})$/.test(tg)) return { ok: false, text: 'Канал: @имя или -100… (id)' };
@@ -80,8 +90,14 @@ const res = await handlePost(Astro, {
 });
 if (res) return res;
 
+
 const cfg = await loadConfig();
 const sec = secrets();
+// подтягивание постов из канала: состояние вебхука бота Студии
+const hook = sec.tg && !import.meta.env.DEV ? await hookInfo().catch(() => null) : null;
+const hookOnNow = !!hook?.url?.includes('/api/tg/hook');
+const tgSyncNotes = (await tgNotes()).slice(0, 5);
+
 const usage = await getUsage();
 const s = await loadSettings();
 const MONTH = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'][Number(usage.month.slice(5)) - 1];
@@ -134,6 +150,22 @@ const icon = (k: string) => (k === 'bluesky' ? 'bluesky' : k === 'instagram' ? '
             <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled">Сохранить</button></div>
           </form>
         </details>
+        <div class="adm-sep" />
+        <div class="adm-toggle" style="align-items:flex-start">
+          <span class="adm-ico" style="width:44px;height:44px"><Icon name="download" size={22} /></span>
+          <span style="flex:1">
+            Подтягивать посты из канала
+            <small>Новые посты из {cfg.tgChannel || 'канала'} сами появляются на сайте с переводом: текст, фото и видео до 20 МБ, альбомы одним постом, автор и «Переслано от». Правки в канале тоже подтягиваются. Удаления - нет, удалённый пост скрой вручную.</small>
+            {hook?.last_error_message && <small style="color:var(--md-error)">Telegram пишет: {hook.last_error_message}</small>}
+            {tgSyncNotes.map((n) => <small><a href={`/admin/posts/${n.id}`}>Пост</a>: {n.text}</small>)}
+          </span>
+          <form method="post" class="adm-row" style="gap:8px">
+            <span class:list={['adm-pill', hookOnNow ? 'is-good' : 'is-white']}>{hookOnNow ? 'Включено' : 'Выключено'}</span>
+            {hookOnNow
+              ? <button class="md-btn md-btn--text md-btn--sm" name="_action" value="hook:off">Выключить</button>
+              : <button class="md-btn md-btn--filled md-btn--sm" name="_action" value="hook:on" disabled={!sec.tg || !cfg.tgChannel}>Включить</button>}
+          </form>
+        </div>
       </div>
 
       <div class="adm-card">
