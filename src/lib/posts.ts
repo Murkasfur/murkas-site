@@ -1,17 +1,22 @@
 // Посты для публичной части сайта: лента, один пост, счётчик просмотров.
 import { env } from 'cloudflare:workers';
 import { platform, textIn, parseTags, type Lang, type PlatformKey } from './posts-core';
+import { authorsByIds, type Author } from './authors';
 
 export type PublicPost = {
   id: string; lang: Lang; text: string; auto: boolean; tags: string[]; sensitive: boolean; pinned: boolean;
   source: 'studio' | 'telegram' | 'tiktok'; sourceUrl: string | null; date: string; views: number;
   media: { kind: 'image' | 'video'; file: string }[];
   links: { platform: PlatformKey; name: string; url: string }[];
+  /** null - Murkas */
+  author: Author | null;
+  fwd: string | null;
 };
 
 type Row = {
   id: string; lang: Lang; text_ru: string | null; text_en: string | null; translation: string; tags: string | null;
   sensitive: number; pinned: number; source: PublicPost['source']; source_url: string | null; published_at: string; views: number; tg_views: number | null;
+  author_id: string | null; fwd_from: string | null;
 };
 
 async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
@@ -24,6 +29,7 @@ async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
   ]);
   const media = m.results as { post_id: string; kind: 'image' | 'video'; r2_key: string }[];
   const links = t.results as { post_id: string; platform: PlatformKey; url: string }[];
+  const authors = await authorsByIds(rows.map((r) => r.author_id ?? ''), lang);
   return rows.map((r) => {
     const own = r.lang === lang;
     const has = lang === 'ru' ? !!r.text_ru : !!r.text_en;
@@ -38,10 +44,12 @@ async function hydrate(rows: Row[], lang: Lang): Promise<PublicPost[]> {
       pinned: !!r.pinned,
       source: r.source,
       sourceUrl: r.source_url,
-      date: r.published_at,
+      date: r.published_at ?? (r as Row & { created_at: string }).created_at,
       views: r.views + (r.tg_views ?? 0),
       media: media.filter((x) => x.post_id === r.id).map((x) => ({ kind: x.kind, file: x.r2_key.split('/').pop()! })),
       links: links.filter((x) => x.post_id === r.id).map((x) => ({ platform: x.platform, name: platform(x.platform)?.name ?? x.platform, url: x.url })),
+      author: (r.author_id && authors.get(r.author_id)) || null,
+      fwd: r.fwd_from,
     };
   });
 }
@@ -51,19 +59,22 @@ export const PER_PAGE = 15;
 export type FeedFilter = 'video' | 'photo' | 'text' | '';
 
 /** Лента: фильтр по виду поста и поиск по тексту и тегам */
-export async function listPosts(lang: Lang, page = 0, f: FeedFilter = '', q = '') {
+export async function listPosts(lang: Lang, page = 0, f: FeedFilter = '', q = '', author = '') {
   const where = [`status = 'published'`];
   const args: unknown[] = [];
+  if (author) { where.push(`author_id = ?${args.length + 1}`); args.push(author); }
   if (f === 'video') where.push(`(EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id AND m.kind = 'video') OR EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = posts.id AND t.platform = 'tiktok' AND t.status = 'done') OR source = 'tiktok')`);
   if (f === 'photo') where.push(`EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id AND m.kind = 'image')`);
   if (f === 'text') where.push(`NOT EXISTS (SELECT 1 FROM post_media m WHERE m.post_id = posts.id) AND source != 'tiktok'`);
   const needle = q.trim().replace(/^#/, '').toLowerCase().slice(0, 60);
   if (needle) {
-    where.push(`(lower(coalesce(text_ru, '')) LIKE ?1 OR lower(coalesce(text_en, '')) LIKE ?1 OR lower(coalesce(tags, '')) LIKE ?1)`);
-    args.push(`%${needle.replace(/[%_]/g, '')}%`);
+    const k = args.length + 1;
+    where.push(`(lower(coalesce(text_ru, '')) LIKE ?${k} OR lower(coalesce(text_en, '')) LIKE ?${k} OR lower(coalesce(tags, '')) LIKE ?${k} OR coalesce(text_ru, '') LIKE ?${k + 1} OR coalesce(text_en, '') LIKE ?${k + 1})`);
+    const clean = needle.replace(/[%_]/g, '');
+    args.push(`%${clean}%`, `%${clean.charAt(0).toUpperCase()}${clean.slice(1)}%`);
   }
   const { results } = await env.DB.prepare(
-    `SELECT * FROM posts WHERE ${where.join(' AND ')} ORDER BY pinned DESC, published_at DESC LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`,
+    `SELECT * FROM posts WHERE ${where.join(' AND ')} ORDER BY published_at DESC, id DESC LIMIT ${PER_PAGE + 1} OFFSET ${page * PER_PAGE}`,
   ).bind(...args).all<Row>();
   const more = results.length > PER_PAGE;
   return { posts: await hydrate(results.slice(0, PER_PAGE), lang), more };

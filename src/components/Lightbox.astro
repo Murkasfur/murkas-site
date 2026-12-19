@@ -82,6 +82,13 @@ const t = useTranslations(lang);
   const data: Item[] = JSON.parse(document.getElementById('viewer-data')?.textContent || '[]');
   const byId = new Map(data.map((i) => [i.id, i]));
   let order: string[] = data.map((i) => i.id);
+  // Фото постов: каждая карточка несёт свои данные (в том числе подгруженные при прокрутке)
+  const collect = () =>
+    document.querySelectorAll<HTMLScriptElement>('script[data-viewer-items]:not([data-read])').forEach((s) => {
+      s.dataset.read = '';
+      try { for (const it of JSON.parse(s.textContent || '[]') as Item[]) byId.set(it.id, it); } catch { /* битые данные */ }
+    });
+  collect();
   let current = 0;
 
   const $ = <T extends HTMLElement>(sel: string) => d?.querySelector<T>(sel) ?? null;
@@ -115,11 +122,17 @@ const t = useTranslations(lang);
       )
       .join('');
     $('[data-media]')!.innerHTML =
-      `<div class="frame" data-frame data-ratio="${it.ratio}">` +
+      `<div class="frame" data-frame data-ratio="${it.ratio || 1}">` +
       media(it) +
       (it.pinned ? `<span class="pin-badge">${iconTpl('push_pin')}${esc(d.dataset.pinned || '')}</span>` : '') +
       `</div>`;
     fit();
+    // пропорции неизвестны (фото постов) - узнаём по загруженной картинке
+    if (!it.ratio && it.src) {
+      const img = $<HTMLImageElement>('[data-frame] img');
+      const set = () => { if (img?.naturalWidth) { it.ratio = img.naturalHeight / img.naturalWidth; $('[data-frame]')!.dataset.ratio = String(it.ratio); fit(); } };
+      if (img?.complete) set(); else img?.addEventListener('load', set, { once: true });
+    }
     const dl = $<HTMLAnchorElement>('[data-download]')!;
     const file = it.download ?? it.src;
     dl.hidden = !file;
@@ -273,7 +286,12 @@ const t = useTranslations(lang);
     const el = e.target instanceof Element ? e.target : null;
     if (!el || el.closest('a') || el.closest('#viewer')) return;
     const item = el.closest<HTMLElement>('[data-item][data-id]');
-    if (item) open(item.dataset.id!);
+    if (!item) return;
+    collect();
+    // альбом поста: листаем только его фото
+    const group = item.closest<HTMLElement>('[data-viewer-group]')?.dataset.viewerGroup;
+    if (group) order = group.split(',');
+    open(item.dataset.id!);
   });
   document.addEventListener('keydown', (e) => {
     const el = e.target instanceof HTMLElement ? e.target : null;
@@ -285,7 +303,11 @@ const t = useTranslations(lang);
 
   // Ссылка вида ?view=<id> открывает сразу
   const start = new URL(location.href).searchParams.get('view');
-  if (start && byId.has(start)) requestAnimationFrame(() => open(start));
+  if (start && byId.has(start)) {
+    const group = document.querySelector<HTMLElement>(`[data-item][data-id="${CSS.escape(start)}"]`)?.closest<HTMLElement>('[data-viewer-group]')?.dataset.viewerGroup;
+    if (group) order = group.split(',');
+    requestAnimationFrame(() => open(start));
+  }
 </script>
 
 <!-- Шаблоны иконок для окна (вставляются скриптом) -->

@@ -1,18 +1,20 @@
 ---
-// Лента постов /posts и один пост /posts/<id>, как в Figma «9 · Посты (сайт)» (280:4910):
-// шапка с крошкой, поиск и фильтры, слева лента, справа карточка «Где меня читать».
-// Следующие посты подгружаются при прокрутке (без JS остаются кнопки страниц).
+// Лента постов /posts, страница автора /posts/by/<id> и один пост /posts/<id>.
+// Макет Figma «9 · Посты (сайт)»: старые сверху, новые снизу (как в Telegram), страница открывается
+// внизу у свежих постов, старые подгружаются при прокрутке вверх. Поиск с фильтрами закреплён.
 import Page from '../Page.astro';
 import Icon from '../Icon.astro';
 import PostCard from '../posts/PostCard.astro';
+import Lightbox from '../Lightbox.astro';
 import NotFound from '../NotFound.astro';
 import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
 import { listPosts, getPublicPost, type PublicPost, type FeedFilter } from '../../lib/posts';
+import { getAuthor, listAuthors, murkasPosts, type Author } from '../../lib/authors';
 import { loadConfig } from '../../lib/admin/studio';
 import { socials } from '../../data/site';
 
-interface Props { lang: Lang; id?: string }
-const { lang, id } = Astro.props;
+interface Props { lang: Lang; id?: string; author?: string }
+const { lang, id, author: authorId } = Astro.props;
 const t = useTranslations(lang);
 const sp = Astro.url.searchParams;
 const page = Math.max(0, Number(sp.get('page') ?? 0) || 0);
@@ -21,15 +23,31 @@ const q = (sp.get('q') ?? '').slice(0, 60);
 let posts: PublicPost[] = [];
 let more = false;
 let single: PublicPost | null = null;
-if (id) {
-  single = await getPublicPost(id, lang);
-  if (!single) Astro.response.status = 404;
-} else ({ posts, more } = await listPosts(lang, page, f, q));
-const base = localizePath('/posts', lang);
+let author: Author | null = null;
+if (authorId) {
+  author = await getAuthor(authorId, lang);
+  if (!author || !author.page) Astro.response.status = 404;
+}
+const missing = (id && !(single = await getPublicPost(id, lang))) || (authorId && (!author || !author.page));
+if (id && !single) Astro.response.status = 404;
+if (!id && !missing) ({ posts, more } = await listPosts(lang, page, f, q, authorId ?? ''));
+// страница отдаёт посты от старых к новым
+posts.reverse();
+const root = localizePath('/posts', lang);
+const base = author ? localizePath(`/posts/by/${author.id}`, lang) : root;
 const cfg = await loadConfig(true);
 const ask18 = cfg.ask18;
-const title = single ? `${single.text.split('\n')[0].slice(0, 60) || t('posts.title')} · Murkas` : undefined;
-const description = single ? single.text.slice(0, 160) : t('posts.subtitle');
+const plural = (n: number) => (lang === 'ru' ? (n % 10 === 1 && n % 100 !== 11 ? t('posts.n1') : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? t('posts.n2') : t('posts.n5')) : n === 1 ? t('posts.n1') : t('posts.n5'));
+const monthYear = (d?: string) => {
+  if (!d) return '';
+  const dt = new Date(`${d.replace(' ', 'T')}Z`);
+  // по-русски «с июня 2025»: берём родительный падеж из полной даты и убираем число
+  return lang === 'ru'
+    ? dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Toronto' }).replace(/^\d+\s/, '').replace(/\s?г\.$/, '')
+    : dt.toLocaleDateString('en-CA', { month: 'long', year: 'numeric', timeZone: 'America/Toronto' });
+};
+const title = single ? `${single.text.split('\n')[0].slice(0, 60) || t('posts.title')} · Murkas` : author ? `${author.name} · ${t('posts.title')} · Murkas` : undefined;
+const description = single ? single.text.slice(0, 160) : author ? (author.bio ?? t('posts.subtitle')).slice(0, 160) : t('posts.subtitle');
 const url = (ch: Record<string, string | number | null>) => {
   const u = new URLSearchParams();
   const all = { f: f || null, q: q || null, page: null, ...ch };
@@ -39,10 +57,15 @@ const url = (ch: Record<string, string | number | null>) => {
 };
 const filters: [FeedFilter, string][] = [['', t('posts.fAll')], ['video', t('posts.fVideo')], ['photo', t('posts.fPhoto')], ['text', t('posts.fText')]];
 
+// «Кто ещё пишет»: Murkas и друзья со страницами
+const friends = !id ? await listAuthors(lang, false, authorId) : [];
+const whoList = friends.length ? [{ id: '', name: 'Murkas', initial: '', parody: false, avatar: null, posts: await murkasPosts(), href: root }, ...friends.map((a) => ({ ...a, href: localizePath(`/posts/by/${a.id}`, lang) }))] : [];
+const authorInfo = author ? friends.find((a) => a.id === author!.id) : undefined;
+
 // «Где меня читать»: канал из настроек Студии и соцсети сайта
 const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\//, '').split('/')[0];
 const sv = (k: string) => socials.find((x) => x.key === k)?.href;
-const where = [
+const where = author ? [] : [
   chan && !/^-?\d+$/.test(chan) ? { icon: 'telegram', name: t('posts.channel'), href: `https://t.me/${chan}` } : null,
   sv('tiktok') ? { icon: 'tiktok', name: 'TikTok', href: sv('tiktok')! } : null,
   sv('youtube') ? { icon: 'youtube', name: 'YouTube Shorts', href: `${sv('youtube')}/shorts` } : null,
@@ -50,28 +73,58 @@ const where = [
   cfg.bskyHandle ? { icon: 'bluesky', name: 'Bluesky', href: `https://bsky.app/profile/${cfg.bskyHandle.replace(/^@/, '')}` } : null,
   sv('x') ? { icon: 'x', name: 'X', href: sv('x')! } : null,
 ].filter(Boolean) as { icon: 'telegram'; name: string; href: string }[];
+const linkIcon = (u: string) => (/t\.me\//.test(u) ? 'telegram' : /tiktok\.com/.test(u) ? 'tiktok' : /instagram\.com/.test(u) ? 'instagram' : /bsky\.app/.test(u) ? 'bluesky' : /(x|twitter)\.com/.test(u) ? 'x' : /youtube\.com|youtu\.be/.test(u) ? 'youtube' : 'link') as 'telegram';
 ---
 
-{id && !single ? <NotFound lang={lang} /> : (
+{missing ? <NotFound lang={lang} /> : (
 <Page lang={lang} page="posts" title={title} description={description}>
   {
     single ? (
       <div class="feed feed--single">
-        <a class="feed__back md-label-large" href={base}>← {t('posts.all')}</a>
+        <a class="feed__back md-label-large" href={single.author?.page ? localizePath(`/posts/by/${single.author.id}`, lang) : root}>← {single.author?.page ? single.author.name : t('posts.all')}</a>
         <PostCard post={single} lang={lang} single ask18={ask18} />
       </div>
     ) : (
       <>
-        <header class="feed__head">
-          <a class="feed__back md-label-large" href={localizePath('/', lang)}>← {t('posts.home')}</a>
-          <h1 class="md-display-small">{t('posts.title')}</h1>
-          <p class="md-body-large feed__sub">{t('posts.subtitle')}</p>
-        </header>
+        {author ? (
+          <header class="feed__head feed__head--author">
+            <a class="feed__back md-label-large" href={root}>← {t('posts.backPosts')}</a>
+            <div class="feed__profile">
+              <span class:list={['feed__ava', author.parody ? 'is-parody' : 'is-friend']} aria-hidden="true">
+                {author.avatar ? <img src={`/media/${author.avatar}?w=400`} alt="" /> : author.initial}
+              </span>
+              <div class="feed__pinfo">
+                <div class="feed__name">
+                  <h1 class="md-display-small">{author.name}</h1>
+                  {author.parody && <span class="feed__parody md-label-large">{t('posts.parody')}</span>}
+                </div>
+                <p class="md-body-medium feed__sub">
+                  {author.parody ? t('posts.parodyAcc') : t('posts.friendOf')}
+                  {authorInfo?.posts ? ` · ${authorInfo.posts} ${plural(authorInfo.posts)}` : ''}
+                  {authorInfo?.since ? ` · ${t('posts.since')} ${monthYear(authorInfo.since)}` : ''}
+                </p>
+                {author.bio && <p class="md-body-large feed__bio">{author.bio}</p>}
+                {author.parody && <p class="feed__note md-body-medium"><Icon name="info" size={18} />{t('posts.parodyNote')}</p>}
+                {!author.parody && author.links.length > 0 && (
+                  <div class="feed__links">
+                    {author.links.map((l) => <a class="feed__chip md-label-large" href={l.url} target="_blank" rel="noopener"><Icon name={linkIcon(l.url)} size={18} />{l.label}<Icon name="arrow_outward" size={16} /></a>)}
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+        ) : (
+          <header class="feed__head">
+            <a class="feed__back md-label-large" href={localizePath('/', lang)}>← {t('posts.home')}</a>
+            <h1 class="md-display-small">{t('posts.title')}</h1>
+            <p class="md-body-large feed__sub">{t('posts.subtitle')}</p>
+          </header>
+        )}
 
         <form class="feed__tools" action={base} method="get" role="search">
           <label class="feed__search">
             <Icon name="search" size={24} />
-            <input class="md-body-large" type="search" name="q" value={q} placeholder={t('posts.search')} aria-label={t('posts.search')} />
+            <input class="md-body-large" type="search" name="q" value={q} placeholder={author ? `${t('posts.searchBy')} ${author.name}` : t('posts.search')} aria-label={t('posts.search')} />
             {f && <input type="hidden" name="f" value={f} />}
           </label>
           <nav class="feed__filters" aria-label={t('posts.title')}>
@@ -80,69 +133,135 @@ const where = [
         </form>
 
         <div class="feed">
-          <div class="feed__list" data-feed>
+          <div class="feed__list" data-feed data-page={page}>
+            {more && (
+              <div class="feed__older" data-older-box>
+                <p class="feed__loading md-body-small" data-loading hidden>{t('posts.older')}</p>
+                <a class="md-btn md-btn--tonal" href={url({ page: page + 1 })} data-older>{t('posts.olderBtn')}</a>
+              </div>
+            )}
             {posts.map((p) => <PostCard post={p} lang={lang} ask18={ask18} />)}
             {!posts.length && <p class="feed__empty md-body-large">{q || f ? t('posts.nothing') : t('posts.empty')}</p>}
-            {(page > 0 || more) && (
-              <nav class="feed__pager" data-pager>
-                {page > 0 && <a class="md-btn md-btn--outlined" href={url({ page: page - 1 })}>{t('posts.newer')}</a>}
-                {more && <a class="md-btn md-btn--tonal" href={url({ page: page + 1 })} data-next>{t('posts.more')}</a>}
+            {page > 0 && (
+              <nav class="feed__pager">
+                <a class="md-btn md-btn--outlined" href={url({ page: page - 1 })}>{t('posts.newer')}</a>
               </nav>
             )}
-            {more && <p class="feed__loading md-body-small" data-loading hidden>{t('posts.loading')}</p>}
+            <span data-feed-end></span>
           </div>
 
-          {where.length > 0 && (
+          {(where.length > 0 || whoList.length > 0) && (
             <aside class="feed__side">
-              <section class="feed__card">
-                <h2 class="md-title-medium">{t('posts.where')}</h2>
-                <p class="md-body-small feed__muted">{t('posts.whereSub')}</p>
-                <ul>
-                  {where.map((w) => (
-                    <li><a class="feed__where" href={w.href} target="_blank" rel="noopener">
-                      <span class="feed__wico"><Icon name={w.icon} size={18} /></span>
-                      <span class="md-title-small">{w.name}</span>
-                      <Icon name="arrow_outward" size={20} />
-                    </a></li>
-                  ))}
-                </ul>
-              </section>
+              {whoList.length > 0 && (
+                <section class="feed__card">
+                  <h2 class="md-title-medium">{t('posts.who')}</h2>
+                  <p class="md-body-small feed__muted">{t('posts.whoSub')}</p>
+                  <ul>
+                    {whoList.map((a) => (
+                      <li><a class:list={['feed__where', { 'is-current': !!author && author.id === a.id }]} href={a.href} aria-current={author && author.id === a.id ? 'page' : undefined}>
+                        <span class:list={['feed__wico', a.id ? (a.parody ? 'is-parody' : 'is-friend') : 'is-me']}>
+                          {a.id ? (a.avatar ? <img src={`/media/${a.avatar}?w=400`} alt="" /> : a.initial) : <Icon name="pets" size={20} />}
+                        </span>
+                        <span class="feed__wtxt">
+                          <span class="md-title-small">{a.name}</span>
+                          <span class="md-body-small feed__muted">{a.posts} {plural(a.posts ?? 0)}{a.parody ? ` · ${t('posts.parody').toLowerCase()}` : ''}</span>
+                        </span>
+                        <Icon name="arrow_outward" size={20} />
+                      </a></li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {where.length > 0 && (
+                <section class="feed__card">
+                  <h2 class="md-title-medium">{t('posts.where')}</h2>
+                  <p class="md-body-small feed__muted">{t('posts.whereSub')}</p>
+                  <ul>
+                    {where.map((w) => (
+                      <li><a class="feed__where" href={w.href} target="_blank" rel="noopener">
+                        <span class="feed__wico"><Icon name={w.icon} size={18} /></span>
+                        <span class="feed__wtxt"><span class="md-title-small">{w.name}</span></span>
+                        <Icon name="arrow_outward" size={20} />
+                      </a></li>
+                    ))}
+                  </ul>
+                </section>
+              )}
             </aside>
           )}
         </div>
+        <button type="button" class="feed__tonew md-label-large" data-tonew hidden><Icon name="arrow_downward" size={20} />{t('posts.toNew')}<span data-tonew-n></span></button>
       </>
     )
   }
+  <Lightbox lang={lang} items={[]} />
 </Page>
 )}
 
 <script>
-  // Подгрузка при прокрутке: берём следующую страницу и переносим из неё посты
-  const pager = document.querySelector<HTMLElement>('[data-pager]');
-  const loading = document.querySelector<HTMLElement>('[data-loading]');
   const list = document.querySelector<HTMLElement>('[data-feed]');
-  let next = document.querySelector<HTMLAnchorElement>('[data-next]')?.href;
-  if (pager && list && next && 'IntersectionObserver' in window) {
-    pager.hidden = true;
-    loading!.hidden = false;
-    let busy = false;
-    const more = new IntersectionObserver(async ([en]) => {
-      if (!en.isIntersecting || busy || !next) return;
-      busy = true;
-      try {
-        const doc = new DOMParser().parseFromString(await (await fetch(next)).text(), 'text/html');
-        const added = [...doc.querySelectorAll<HTMLElement>('[data-feed] > [data-post]')];
-        added.forEach((el) => { list.insertBefore(el, pager); io.observe(el); });
-        next = doc.querySelector<HTMLAnchorElement>('[data-next]')?.href;
-        if (!next) { loading!.remove(); more.disconnect(); }
-      } catch {
-        pager.hidden = false; loading!.hidden = true; more.disconnect();
-      }
-      busy = false;
-    }, { rootMargin: '600px' });
-    more.observe(loading!);
+  const end = document.querySelector<HTMLElement>('[data-feed-end]');
+  // Открываем у свежих постов (низ ленты), если не пришли по ссылке на конкретное место
+  if (list && end && !location.hash && !new URL(location.href).searchParams.has('view')) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    const toEnd = () => end.scrollIntoView({ block: 'end' });
+    toEnd();
+    // картинки догружаются и сдвигают низ - держим его, пока человек сам не начал листать
+    let user = false;
+    const stop = () => (user = true);
+    addEventListener('wheel', stop, { once: true, passive: true });
+    addEventListener('touchstart', stop, { once: true, passive: true });
+    addEventListener('keydown', stop, { once: true });
+    const ro = new ResizeObserver(() => { if (!user) toEnd(); });
+    ro.observe(list);
+    setTimeout(() => ro.disconnect(), 4000);
   }
 
+  // Старые посты: подгружаем при прокрутке вверх и сохраняем позицию на экране
+  const box = document.querySelector<HTMLElement>('[data-older-box]');
+  let older = document.querySelector<HTMLAnchorElement>('[data-older]')?.href;
+  if (list && box && older && 'IntersectionObserver' in window) {
+    const btn = box.querySelector<HTMLElement>('[data-older]')!;
+    const hint = box.querySelector<HTMLElement>('[data-loading]')!;
+    btn.hidden = true;
+    hint.hidden = false;
+    let busy = false;
+    let armed = false; // не грузить сразу, пока страница прыгает вниз
+    setTimeout(() => (armed = true), 1200);
+    const watch = new IntersectionObserver(async ([en]) => {
+      if (!en.isIntersecting || busy || !older || !armed) return;
+      busy = true;
+      try {
+        const doc = new DOMParser().parseFromString(await (await fetch(older)).text(), 'text/html');
+        const added = [...doc.querySelectorAll<HTMLElement>('[data-feed] > [data-post]')];
+        const before = document.documentElement.scrollHeight;
+        const anchor = box.nextElementSibling;
+        added.forEach((el) => { list.insertBefore(el, anchor); seenWatch(el); });
+        window.scrollBy(0, document.documentElement.scrollHeight - before);
+        older = doc.querySelector<HTMLAnchorElement>('[data-older]')?.href;
+        if (!older) { box.remove(); watch.disconnect(); }
+      } catch {
+        btn.hidden = false; hint.hidden = true; watch.disconnect();
+      }
+      busy = false;
+    }, { rootMargin: '400px 0px 0px 0px' });
+    watch.observe(box);
+  }
+
+  // «К новым»: видна, когда низ ленты далеко; цифра - сколько постов ниже экрана
+  const toNew = document.querySelector<HTMLButtonElement>('[data-tonew]');
+  if (toNew && end) {
+    const upd = () => {
+      const far = end.getBoundingClientRect().top - innerHeight > innerHeight * 0.6;
+      toNew.hidden = !far;
+      if (far) {
+        const below = [...document.querySelectorAll<HTMLElement>('[data-feed] > [data-post]')].filter((el) => el.getBoundingClientRect().top > innerHeight).length;
+        toNew.querySelector('[data-tonew-n]')!.textContent = below ? ` · ${below}` : '';
+      }
+    };
+    addEventListener('scroll', upd, { passive: true });
+    toNew.addEventListener('click', () => end.scrollIntoView({ block: 'end', behavior: 'smooth' }));
+  }
   // 18+: «Показать» снимает размытие у этого поста, «Мне есть 18» - у всех и запоминается
   const unveilAll = () => document.querySelectorAll('[data-sensitive]').forEach((el) => el.classList.remove('is-sensitive'));
   try { if (localStorage.getItem('adult') === '1' && document.querySelector('[data-adult]')) unveilAll(); } catch { /* ничего */ }
@@ -182,7 +301,8 @@ const where = [
       } else clearTimeout(timers.get(en.target));
     }
   }, { threshold: 0.4 });
-  document.querySelectorAll('[data-post]').forEach((el) => io.observe(el));
+  function seenWatch(el: Element) { io.observe(el); }
+  document.querySelectorAll('[data-post]').forEach((el) => seenWatch(el));
   addEventListener('pagehide', flush);
 </script>
 
@@ -192,7 +312,8 @@ const where = [
   .feed__back { width: fit-content; color: var(--md-on-surface-variant); text-decoration: none; }
   .feed__back:hover { color: var(--md-primary); }
   .feed__sub, .feed__muted { color: var(--md-on-surface-variant); margin: 0; }
-  .feed__tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .feed__tools { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 0; margin: -12px 0; background: var(--md-background, var(--md-surface)); }
+  .feed__tools::after { content: ''; position: absolute; left: 0; right: 0; bottom: -12px; height: 12px; background: linear-gradient(var(--md-background, var(--md-surface)), transparent); pointer-events: none; }
   .feed__search { display: flex; align-items: center; gap: 10px; width: 420px; max-width: 100%; height: 48px; padding: 0 16px; border-radius: 999px; background: var(--md-surface-container-highest); color: var(--md-on-surface-variant); }
   .feed__search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--md-on-surface); font: inherit; }
   .feed__search input::placeholder { color: var(--md-on-surface-variant); }
@@ -206,10 +327,33 @@ const where = [
   .feed--single { grid-template-columns: minmax(0, 824px); gap: 16px; }
   .feed__empty, .feed__loading { color: var(--md-on-surface-variant); text-align: center; margin: 8px 0 0; }
   .feed__pager { display: flex; gap: 12px; justify-content: center; padding: 8px 0 24px; }
-  .feed__side { position: sticky; top: 24px; }
+  .feed__side { position: sticky; }
   .feed__card { display: grid; gap: 4px; padding: 20px; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); }
   .feed__card h2 { margin: 0; }
   .feed__card ul { list-style: none; margin: 0; padding: 0; }
+  .feed__side { display: grid; gap: 16px; top: 88px; }
+  .feed__wtxt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .feed__where.is-current { margin: 0 -8px; padding: 8px; border-radius: 16px; background: color-mix(in srgb, var(--md-tertiary-container) 40%, transparent); }
+  .feed__where.is-current > svg:last-child { visibility: hidden; }
+  .feed__wico { overflow: hidden; font: 500 16px/1 inherit; }
+  .feed__wico img, .feed__ava img { width: 100%; height: 100%; object-fit: cover; }
+  .feed__wico.is-me { background: var(--md-surface-variant); color: var(--md-on-surface-variant); }
+  .feed__wico.is-friend, .feed__ava.is-friend { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+  .feed__wico.is-parody, .feed__ava.is-parody { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .feed__head--author { gap: 16px; }
+  .feed__profile { display: flex; align-items: center; gap: 24px; }
+  .feed__ava { display: grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; overflow: hidden; flex: none; font-size: 48px; font-weight: 500; }
+  .feed__pinfo { display: grid; gap: 8px; min-width: 0; }
+  .feed__name { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .feed__name h1 { margin: 0; }
+  .feed__parody { padding: 6px 12px 6px 10px; border-radius: 10px; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+  .feed__bio { margin: 0; }
+  .feed__note { display: flex; align-items: center; gap: 10px; width: fit-content; margin: 0; padding: 12px 16px; border-radius: 16px; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+  .feed__links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .feed__links .feed__chip { gap: 6px; padding: 0 12px 0 10px; color: var(--md-on-surface); }
+  .feed__older { display: grid; justify-items: center; gap: 8px; }
+  .feed__tonew { position: fixed; right: max(24px, calc((100vw - 1216px) / 2 + 392px)); bottom: 24px; z-index: 30; display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px 12px 16px; border: 0; border-radius: 16px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); box-shadow: 0 4px 12px rgb(0 0 0 / 0.18); cursor: pointer; }
+  .feed__tonew[hidden] { display: none; }
   .feed__where { display: flex; align-items: center; gap: 12px; padding: 8px 0; color: var(--md-on-surface); text-decoration: none; }
   .feed__where > .md-title-small { flex: 1; }
   .feed__where:hover { color: var(--md-primary); }
@@ -218,12 +362,17 @@ const where = [
   @media (max-width: 1100px) {
     .feed { grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .feed__side { position: static; order: -1; }
+    .feed__tonew { right: 16px; bottom: 16px; }
     .feed__card ul { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .feed__where { padding: 0; }
-    .feed__where > .md-title-small, .feed__where > svg:last-child { display: none; }
+    .feed__where > .feed__wtxt, .feed__where > svg:last-child { display: none; }
+    .feed__where.is-current { margin: 0; padding: 0; background: none; }
+    .feed__where.is-current .feed__wico { box-shadow: 0 0 0 2px var(--md-secondary-container); }
   }
   @media (max-width: 600px) {
     .feed__search { width: 100%; }
+    .feed__profile { align-items: flex-start; gap: 16px; }
+    .feed__ava { width: 72px; height: 72px; font-size: 32px; }
     .feed__filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .feed__chip { flex: none; }
   }

@@ -4,8 +4,9 @@
 import { env } from 'cloudflare:workers';
 import { shortId } from '../media-core';
 import { PLATFORMS, parseTags } from '../posts-core';
+import { resolveAuthor } from '../authors';
 
-export type ImportItem = { source: 'telegram' | 'tiktok'; url: string; date: number; text: string };
+export type ImportItem = { source: 'telegram' | 'tiktok'; url: string; date: number; text: string; author?: string; fwd?: string };
 
 const KEY = 'import:info';
 export type ImportInfo = Partial<Record<'telegram' | 'tiktok', { at: string; file: string; posts: number; photos: number; videos: number }>>;
@@ -27,8 +28,15 @@ const sqlDate = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace(
 
 /** Создать скрытый пост из выгрузки. Повторный импорт того же оригинала ничего не дублирует */
 export async function importOne(it: ImportItem): Promise<{ id: string; existed: boolean }> {
+  // автор: пересланное - от того, откуда переслано; иначе подпись админа канала
+  const fwd = it.fwd?.trim().slice(0, 80) || null;
+  const authorId = await resolveAuthor(fwd || it.author || '');
   const was = await env.DB.prepare(`SELECT id FROM posts WHERE source_url = ?`).bind(it.url).first<string>('id');
-  if (was) return { id: was, existed: true };
+  if (was) {
+    // повторная загрузка той же выгрузки только дописывает автора, если его ещё не ставили руками
+    await env.DB.prepare(`UPDATE posts SET author_id = coalesce(author_id, ?), fwd_from = coalesce(fwd_from, ?) WHERE id = ?`).bind(authorId, fwd, was).run();
+    return { id: was, existed: true };
+  }
   // TikTok, уже склеенный с постом Telegram, второй раз не заводим
   const merged = await env.DB.prepare(`SELECT post_id FROM post_targets WHERE url = ? LIMIT 1`).bind(it.url).first<string>('post_id');
   if (merged) return { id: merged, existed: true };
@@ -37,8 +45,8 @@ export async function importOne(it: ImportItem): Promise<{ id: string; existed: 
   const id = shortId(8);
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO posts (id, status, source, source_url, lang, text_ru, text_en, tags, translation, published_at, created_at) VALUES (?, 'hidden', ?, ?, ?, ?, ?, ?, 'auto', ?, ?)`,
-    ).bind(id, it.source, it.url, lang, lang === 'ru' ? text || null : null, lang === 'en' ? text || null : null, tags, sqlDate(it.date), sqlDate(it.date)),
+      `INSERT INTO posts (id, status, source, source_url, lang, text_ru, text_en, tags, translation, published_at, created_at, author_id, fwd_from) VALUES (?, 'hidden', ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?)`,
+    ).bind(id, it.source, it.url, lang, lang === 'ru' ? text || null : null, lang === 'en' ? text || null : null, tags, sqlDate(it.date), sqlDate(it.date), authorId, fwd),
     ...PLATFORMS.map((pl) =>
       env.DB.prepare(`INSERT INTO post_targets (post_id, platform, enabled, lang, status, url) VALUES (?, ?, ?, ?, ?, ?)`).bind(
         id, pl.key, pl.key === it.source ? 1 : 0, lang, pl.key === it.source ? 'done' : 'idle', pl.key === it.source ? it.url : null,

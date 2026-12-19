@@ -24,16 +24,51 @@ const n = p.views >= 1000 ? `${(p.views / 1000).toFixed(1).replace('.0', '').rep
 const views = lang === 'ru'
   ? `${n} ${p.views % 10 === 1 && p.views % 100 !== 11 ? 'просмотр' : [2, 3, 4].includes(p.views % 10) && ![12, 13, 14].includes(p.views % 100) ? 'просмотра' : 'просмотров'}`
   : `${n} ${p.views === 1 ? 'view' : 'views'}`;
+// Альбом: все фото сразу сеткой (до 5 плиток, на пятой «+N»), видео отдельно своим плеером
+const photos = p.media.filter((m) => m.kind === 'image');
+const videos = p.media.filter((m) => m.kind === 'video');
+const shown = photos.slice(0, 5);
+const rest = photos.length - shown.length;
+const rows: number[][] = shown.length <= 2 ? [shown.map((_, i) => i)] : shown.length === 3 ? [[0], [1, 2]] : shown.length === 4 ? [[0, 1], [2, 3]] : [[0, 1], [2, 3, 4]];
+const vid = (i: number) => `${p.id}-${i}`;
+const firstLine = p.text.replace(/https?:\/\/\S+/g, '').split('\n').find((x) => x.trim())?.trim() ?? '';
+const who = p.author?.name ?? 'Murkas';
+const authorHref = p.author?.page ? localizePath(`/posts/by/${p.author.id}`, lang) : p.author ? null : localizePath('/posts', lang);
+// данные для общего просмотрщика сайта (Lightbox)
+const viewerItems = photos.map((m, i) => ({
+  id: vid(i),
+  title: firstLine.length > 80 ? `${firstLine.slice(0, 80).trim()}…` : firstLine || `${t('posts.post')} · ${date}`,
+  ratio: 0,
+  src: `/media/${m.file}?w=1600`,
+  thumb: `/media/${m.file}?w=400`,
+  download: `/media/${m.file}`,
+  icon: 'image',
+  chips: [{ label: date, strong: true }, ...(p.source !== 'studio' ? [{ label: p.source === 'telegram' ? t('posts.fromTelegram') : t('posts.fromTiktok') }] : []), ...(p.author?.parody ? [{ label: t('posts.parody') }] : [])],
+  fields: [
+    { label: t('posts.author'), value: who, ...(authorHref ? { href: authorHref } : {}) },
+    { label: t('posts.post'), value: t('posts.open'), href },
+  ],
+}));
 ---
 
 <article class="post" id={`p-${p.id}`} data-post={p.id}>
   <header class="post__head">
-    <span class="post__ava" aria-hidden="true"><Icon name="pets" size={20} /></span>
+    {
+      p.author ? (
+        <span class:list={['post__ava', { 'is-friend': !p.author.parody, 'is-parody': p.author.parody }]} aria-hidden="true">
+          {p.author.avatar ? <img src={`/media/${p.author.avatar}?w=400`} alt="" loading="lazy" /> : p.author.initial}
+        </span>
+      ) : (
+        <span class="post__ava" aria-hidden="true"><Icon name="pets" size={20} /></span>
+      )
+    }
     <span class="post__who">
-      <span class="md-title-small">Murkas</span>
+      {authorHref ? <a class="post__name md-title-small" href={authorHref}>{who}</a> : <span class="post__name md-title-small">{who}</span>}
+      {p.fwd && <span class="post__fwd md-body-small">{t('posts.fwd')} {p.fwd}</span>}
       <a class="post__date md-body-small" href={href}>{date}</a>
     </span>
     {p.pinned && !single && <span class="post__pin md-label-medium"><Icon name="push_pin" size={14} />{t('posts.pinned')}</span>}
+    {p.author?.parody && <span class="post__parody md-label-medium">{t('posts.parody')}</span>}
     {p.sensitive && <span class="post__cw md-body-small">{t('posts.cw')}</span>}
     {p.source !== 'studio' && (
       <span class="post__source md-label-large">
@@ -45,28 +80,39 @@ const views = lang === 'ru'
 
   {p.text && <div class="post__text md-body-large" lang={p.lang} set:html={html} />}
 
-  {p.media.length > 0 && (
-    // Галерея: листается свайпом или стрелками, по клику открывается на весь экран
-    <div class:list={['post__media', { 'is-sensitive': p.sensitive, 'is-many': p.media.length > 1 }]} data-sensitive={p.sensitive ? '' : undefined} data-gallery>
-      <div class="gal__track" data-track>
-        {p.media.map((m, i) =>
-          m.kind === 'video' ? (
-            <div class="gal__slide"><video src={`/media/${m.file}`} controls preload="metadata" playsinline class="post__img" /></div>
-          ) : (
-            <button type="button" class="gal__slide" data-open={i} aria-label={`${i + 1} / ${p.media.length}`}>
-              <img src={`/media/${m.file}?w=1600`} srcset={`/media/${m.file}?w=800 800w, /media/${m.file}?w=1600 1600w`} sizes="(max-width: 900px) 100vw, 800px" alt="" loading={i ? 'lazy' : undefined} class="post__img" data-full={`/media/${m.file}?w=1600`} />
-            </button>
-          ),
-        )}
-      </div>
-      {p.media.length > 1 && (
-        <>
-          <button type="button" class="gal__nav gal__nav--prev" data-step="-1" aria-label="←" hidden><Icon name="chevron_left" size={24} /></button>
-          <button type="button" class="gal__nav gal__nav--next" data-step="1" aria-label="→"><Icon name="chevron_right" size={24} /></button>
-          <span class="gal__count md-label-medium" data-count>1 / {p.media.length}</span>
-          <span class="gal__dots" aria-hidden="true">{p.media.slice(0, 12).map((_, i) => <i class:list={{ 'is-on': i === 0 }} />)}</span>
-        </>
+  {(photos.length > 0 || videos.length > 0) && (
+    <div class:list={['post__media', { 'is-sensitive': p.sensitive }]} data-sensitive={p.sensitive ? '' : undefined}>
+      {photos.length > 0 && (
+        <div class:list={['album', `album--${shown.length}`]} data-viewer-group={photos.map((_, i) => vid(i)).join(',')}>
+          {rows.map((r) => (
+            <div class="album__row">
+              {r.map((i) => (
+                <button type="button" class="album__tile" data-item data-id={vid(i)} aria-label={`${i + 1} / ${photos.length}`}>
+                  <img src={`/media/${shown[i].file}?w=${shown.length === 1 ? 1600 : 800}`} alt="" loading={i ? 'lazy' : undefined} />
+                  {i === shown.length - 1 && rest > 0 && <span class="album__more md-headline-small">+{rest}</span>}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
       )}
+      {videos.map((m) => (
+        <div class="vp" data-vp>
+          <video src={`/media/${m.file}`} preload="metadata" playsinline data-v />
+          <span class="vp__dur md-label-medium" data-dur>{t('posts.video')}</span>
+          <button type="button" class="vp__big" data-play aria-label={t('posts.play')}><Icon name="play_arrow" size={40} /></button>
+          <div class="vp__bar">
+            <input class="vp__seek" type="range" min="0" max="1000" value="0" step="1" aria-label={t('posts.seek')} data-seek />
+            <div class="vp__row">
+              <button type="button" class="vp__btn" data-toggle aria-label={t('posts.play')}><Icon name="play_arrow" size={24} class="vp__i-play" /><Icon name="pause" size={24} class="vp__i-pause" /></button>
+              <button type="button" class="vp__btn" data-mute aria-label={t('posts.mute')}><Icon name="volume_up" size={24} class="vp__i-on" /><Icon name="volume_off" size={24} class="vp__i-off" /></button>
+              <span class="vp__time md-label-large" data-time>0:00 / 0:00</span>
+              <button type="button" class="vp__btn vp__speed md-label-large" data-speed>1×</button>
+              <button type="button" class="vp__btn" data-full aria-label={t('posts.fullscreen')}><Icon name="fullscreen" size={24} /></button>
+            </div>
+          </div>
+        </div>
+      ))}
       {p.sensitive && (
         <div class="post__veil">
           <Icon name="visibility_off" size={36} />
@@ -100,91 +146,77 @@ const views = lang === 'ru'
     <span class="post__views md-label-medium"><Icon name="visibility" size={16} />{views}</span>
     {p.auto && <span class="post__auto md-label-medium">{t('posts.autoShort')} · <a href={other} lang={lang === 'ru' ? 'en' : 'ru'}>{t('posts.original')}</a></span>}
   </footer>
+  {viewerItems.length > 0 && <script type="application/json" data-viewer-items set:html={JSON.stringify(viewerItems)} />}
 </article>
 
 <script>
-  // Галереи постов (и в ленте, и в подгруженных при прокрутке, и в админке): всё через делегирование
-  const track = (g: Element) => g.querySelector<HTMLElement>('[data-track]')!;
-  const index = (t: HTMLElement) => Math.round(t.scrollLeft / Math.max(1, t.clientWidth));
-  function sync(g: HTMLElement) {
-    const t = track(g);
-    const i = index(t);
-    const n = t.children.length;
-    const c = g.querySelector('[data-count]');
-    if (c) c.textContent = `${i + 1} / ${n}`;
-    g.querySelectorAll('.gal__dots i').forEach((d, k) => d.classList.toggle('is-on', k === i));
-    const prev = g.querySelector<HTMLElement>('[data-step="-1"]');
-    const next = g.querySelector<HTMLElement>('[data-step="1"]');
-    if (prev) prev.hidden = i === 0;
-    if (next) next.hidden = i >= n - 1;
-    // ушли со слайда с видео - ставим на паузу
-    t.querySelectorAll('video').forEach((v) => { if (v.closest('.gal__slide') !== t.children[i]) v.pause(); });
+  // Свой плеер для видео в постах (лента, подгруженные посты, страница поста)
+  const fmt = (s: number) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00');
+  const vp = (el: Element | null) => el?.closest<HTMLElement>('[data-vp]') ?? null;
+  const vOf = (w: HTMLElement) => w.querySelector<HTMLVideoElement>('[data-v]')!;
+  function paint(w: HTMLElement) {
+    const v = vOf(w);
+    w.classList.toggle('is-playing', !v.paused);
+    w.classList.toggle('is-muted', v.muted);
+    w.querySelector('[data-time]')!.textContent = `${fmt(v.currentTime)} / ${fmt(v.duration)}`;
+    const seek = w.querySelector<HTMLInputElement>('[data-seek]')!;
+    if (!seek.matches(':active')) seek.value = String(v.duration ? Math.round((v.currentTime / v.duration) * 1000) : 0);
+    seek.style.setProperty('--p', `${Number(seek.value) / 10}%`);
   }
-  document.addEventListener('scroll', (e) => {
-    const g = (e.target as HTMLElement).closest?.('[data-gallery]') as HTMLElement | null;
-    if (g && (e.target as HTMLElement).matches('[data-track]')) sync(g);
-  }, true);
-
-  // просмотр на весь экран
-  let box: HTMLDialogElement | null = null;
-  function viewer(urls: string[], start: number) {
-    if (!box) {
-      box = document.createElement('dialog');
-      box.className = 'gal-view';
-      box.innerHTML = '<div class="gal-view__track" data-vtrack></div><button type="button" class="gal-view__x" data-vclose aria-label="Закрыть">✕</button><button type="button" class="gal__nav gal__nav--prev" data-vstep="-1" aria-label="←">‹</button><button type="button" class="gal__nav gal__nav--next" data-vstep="1" aria-label="→">›</button><span class="gal__count gal-view__count" data-vcount></span>';
-      document.body.append(box);
-      const vt = box.querySelector<HTMLElement>('[data-vtrack]')!;
-      const vsync = () => {
-        const i = index(vt);
-        box!.querySelector('[data-vcount]')!.textContent = `${i + 1} / ${vt.children.length}`;
-        box!.querySelector<HTMLElement>('[data-vstep="-1"]')!.hidden = i === 0;
-        box!.querySelector<HTMLElement>('[data-vstep="1"]')!.hidden = i >= vt.children.length - 1;
-      };
-      vt.addEventListener('scroll', vsync, { passive: true });
-      box.addEventListener('click', (e) => {
-        const el = e.target as HTMLElement;
-        const st = el.closest<HTMLElement>('[data-vstep]');
-        if (st) return vt.scrollBy({ left: Number(st.dataset.vstep) * vt.clientWidth, behavior: 'smooth' });
-        if (el.closest('[data-vclose]') || el.classList.contains('gal-view__slide') || el === box) box!.close();
-      });
-      box.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') vt.scrollBy({ left: (e.key === 'ArrowRight' ? 1 : -1) * vt.clientWidth, behavior: 'smooth' });
-      });
-      box.addEventListener('close', () => document.documentElement.style.removeProperty('overflow'));
-      (box as unknown as { vsync: () => void }).vsync = vsync;
-    }
-    const vt = box.querySelector<HTMLElement>('[data-vtrack]')!;
-    vt.innerHTML = urls.map((u) => `<div class="gal-view__slide"><img src="${u}" alt="" /></div>`).join('');
-    box.showModal();
-    document.documentElement.style.overflow = 'hidden';
-    vt.scrollLeft = start * vt.clientWidth;
-    (box as unknown as { vsync: () => void }).vsync();
-  }
-
+  const SPEEDS = [1, 1.5, 2, 0.5];
   document.addEventListener('click', (e) => {
     const el = e.target as HTMLElement;
-    const g = el.closest<HTMLElement>('[data-gallery]');
-    if (!g || g.classList.contains('is-sensitive')) return;
-    const step = el.closest<HTMLElement>('[data-step]');
-    if (step) {
-      const t = track(g);
-      t.scrollBy({ left: Number(step.dataset.step) * t.clientWidth, behavior: 'smooth' });
-      return;
+    const w = vp(el);
+    if (!w || w.closest('.is-sensitive')) return;
+    const v = vOf(w);
+    if (el.closest('[data-play], [data-toggle]') || el.matches('[data-v]')) {
+      if (v.paused) {
+        document.querySelectorAll<HTMLVideoElement>('[data-vp] [data-v]').forEach((x) => x !== v && x.pause());
+        void v.play();
+      } else v.pause();
+    } else if (el.closest('[data-mute]')) v.muted = !v.muted;
+    else if (el.closest('[data-speed]')) {
+      v.playbackRate = SPEEDS[(SPEEDS.indexOf(v.playbackRate) + 1) % SPEEDS.length];
+      w.querySelector('[data-speed]')!.textContent = `${v.playbackRate}×`;
+    } else if (el.closest('[data-full]')) {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else if (w.requestFullscreen) void w.requestFullscreen();
+      else (v as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
     }
-    const open = el.closest<HTMLElement>('[data-open]');
-    if (open) {
-      const imgs = [...g.querySelectorAll<HTMLImageElement>('img[data-full]')];
-      const urls = imgs.map((x) => x.dataset.full!);
-      viewer(urls, Math.max(0, imgs.indexOf(open.querySelector('img')!)));
-    }
+    paint(w);
   });
+  document.addEventListener('input', (e) => {
+    const s = e.target as HTMLInputElement;
+    if (!s.matches('[data-vp] [data-seek]')) return;
+    const w = vp(s)!;
+    const v = vOf(w);
+    if (v.duration) v.currentTime = (Number(s.value) / 1000) * v.duration;
+    paint(w);
+  });
+  for (const ev of ['timeupdate', 'play', 'pause', 'volumechange', 'ended']) {
+    document.addEventListener(ev, (e) => { const w = vp(e.target as Element); if (w) paint(w); }, true);
+  }
+  document.addEventListener('loadedmetadata', (e) => {
+    const w = vp(e.target as Element);
+    if (!w) return;
+    const d = w.querySelector('[data-dur]');
+    if (d) d.textContent = `${d.textContent?.split(' · ')[0]} · ${fmt(vOf(w).duration)}`;
+    paint(w);
+  }, true);
 </script>
 
 <style is:global>
   /* карточка поста и галерея: нужны и в ленте, и в админке (вид «Как на сайте») */
   .post { display: grid; gap: 14px; padding: 20px; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); color: var(--md-on-surface); }
   .post__head { display: flex; align-items: center; gap: 12px; }
-  .post__ava { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--md-surface-variant); color: var(--md-on-surface-variant); flex: none; }
+  .post__ava { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; background: var(--md-surface-variant); color: var(--md-on-surface-variant); flex: none; font: 500 18px/1 var(--md-font, inherit); }
+  .post__ava img { width: 100%; height: 100%; object-fit: cover; }
+  .post__ava.is-friend { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+  .post__ava.is-parody { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .post__name { color: var(--md-on-surface); text-decoration: none; width: fit-content; }
+  a.post__name:hover { color: var(--md-primary); }
+  .post__fwd { color: var(--md-primary); }
+  .post__parody { padding: 4px 10px; border-radius: 8px; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); white-space: nowrap; }
   .post__who { display: grid; gap: 2px; flex: 1; min-width: 0; }
   .post__date { color: var(--md-on-surface-variant); text-decoration: none; width: fit-content; }
   .post__date:hover { text-decoration: underline; }
@@ -195,38 +227,44 @@ const views = lang === 'ru'
   .post__text a { color: var(--md-primary); }
   .post__tiktok { width: min(100%, 240px); aspect-ratio: 240 / 426; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
   .post__tiktok iframe { width: 100%; height: 100%; border: 0; display: block; }
-  .post__media { position: relative; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
-  .gal__track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
-  .gal__track::-webkit-scrollbar { display: none; }
-  .gal__slide { flex: 0 0 100%; scroll-snap-align: center; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: zoom-in; min-width: 0; }
-  div.gal__slide { cursor: auto; }
-  .post__img { display: block; width: 100%; max-height: 640px; object-fit: contain; }
-  .is-many .gal__slide { height: min(560px, 75vw); }
-  .is-many .post__img { width: 100%; height: 100%; max-height: none; }
-  video.post__img { background: #000; }
-  .gal__nav { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgb(0 0 0 / 0.45); color: #fff; cursor: pointer; font-size: 28px; line-height: 1; }
-  .gal__nav:hover { background: rgb(0 0 0 / 0.65); }
-  .gal__nav[hidden] { display: none; }
-  .gal__nav--prev { left: 12px; }
-  .gal__nav--next { right: 12px; }
-  .gal__count { position: absolute; top: 12px; right: 12px; padding: 4px 10px; border-radius: 12px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; }
-  .gal__dots { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; display: flex; gap: 6px; pointer-events: none; }
-  .gal__dots i { width: 6px; height: 6px; border-radius: 50%; background: rgb(255 255 255 / 0.55); box-shadow: 0 0 2px rgb(0 0 0 / 0.4); }
-  .gal__dots i.is-on { background: #fff; }
-  .post__media.is-sensitive .gal__nav, .post__media.is-sensitive .gal__count, .post__media.is-sensitive .gal__dots { display: none; }
-  .gal-view { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(0 0 0 / 0.96); }
-  .gal-view::backdrop { background: rgb(0 0 0 / 0.6); }
-  .gal-view__track { display: flex; width: 100%; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
-  .gal-view__track::-webkit-scrollbar { display: none; }
-  .gal-view__slide { flex: 0 0 100%; display: grid; place-items: center; scroll-snap-align: center; padding: 24px; box-sizing: border-box; }
-  .gal-view__slide img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .gal-view__x { position: absolute; top: 16px; right: 16px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgb(255 255 255 / 0.12); color: #fff; font-size: 20px; cursor: pointer; }
-  .gal-view__count { top: 24px; left: 24px; right: auto; }
+  .post__media { position: relative; display: grid; gap: 4px; border-radius: 16px; overflow: hidden; }
+  .album { display: grid; gap: 4px; }
+  .album__row { display: flex; gap: 4px; height: 300px; }
+  .album--3 .album__row:first-child, .album--1 .album__row { height: auto; }
+  .album--5 .album__row:last-child { height: 200px; }
+  .album__tile { position: relative; flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: var(--md-surface-container-high); cursor: zoom-in; overflow: hidden; }
+  .album__tile img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s; }
+  .album__tile:hover img { transform: scale(1.03); }
+  .album--1 .album__tile img { height: auto; max-height: 640px; object-fit: contain; }
+  .album--3 .album__row:first-child .album__tile img { height: auto; max-height: 420px; object-fit: cover; aspect-ratio: 16 / 9; }
+  .album__more { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); color: #fff; }
+  .vp { position: relative; background: #111; display: grid; place-items: center; overflow: hidden; }
+  .vp video { display: block; width: 100%; max-height: 640px; min-height: 240px; object-fit: contain; cursor: pointer; }
+  .vp__dur { position: absolute; top: 12px; left: 12px; padding: 4px 8px; border-radius: 8px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; transition: opacity 0.2s; }
+  .vp__big { position: absolute; inset: 0; margin: auto; width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; border: 0; background: var(--md-secondary-container); color: var(--md-on-secondary-container); cursor: pointer; transition: opacity 0.2s, transform 0.2s; }
+  .vp__big:hover { transform: scale(1.06); }
+  .vp__bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 16px 10px; display: grid; gap: 6px; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #fff; transition: opacity 0.2s; }
+  .vp__row { display: flex; align-items: center; gap: 12px; }
+  .vp__btn { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 8px; }
+  .vp__btn:hover { background: rgb(255 255 255 / 0.12); }
+  .vp__time { flex: 1; font-variant-numeric: tabular-nums; }
+  .vp__speed { padding: 0 6px; }
+  .vp__seek { --p: 0%; -webkit-appearance: none; appearance: none; width: 100%; height: 14px; margin: 0; background: transparent; cursor: pointer; }
+  .vp__seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--md-secondary-container) var(--p), rgb(255 255 255 / 0.3) var(--p)); }
+  .vp__seek::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--md-secondary-container) var(--p), rgb(255 255 255 / 0.3) var(--p)); }
+  .vp__seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: #fff; border: 0; }
+  .vp__seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
+  .vp .vp__i-pause, .vp .vp__i-off { display: none; }
+  .vp.is-playing .vp__i-play, .vp.is-muted .vp__i-on { display: none; }
+  .vp.is-playing .vp__i-pause, .vp.is-muted .vp__i-off { display: block; }
+  .vp.is-playing .vp__big, .vp.is-playing .vp__dur { opacity: 0; pointer-events: none; }
+  .vp.is-playing .vp__bar { opacity: 0; }
+  .vp.is-playing:hover .vp__bar, .vp.is-playing:focus-within .vp__bar { opacity: 1; }
+  .vp:fullscreen video { max-height: none; height: 100%; }
+  .post__more { display: none; }
   .post__veil { display: none; }
   .post__media.is-sensitive { min-height: 280px; background: var(--md-inverse-surface); }
-  .post__media.is-sensitive .post__img { filter: blur(28px) saturate(0.8); transform: scale(1.08); opacity: 0.5; }
-  .post__media.is-sensitive .gal__track { overflow: hidden; }
-  .post__media.is-sensitive video { pointer-events: none; }
+  .post__media.is-sensitive .album, .post__media.is-sensitive .vp { filter: blur(28px) saturate(0.8); opacity: 0.5; pointer-events: none; }
   .post__media.is-sensitive .post__veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; color: var(--md-inverse-on-surface); }
   .post__veil .md-btn { margin-top: 4px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
   .post__adult { color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }

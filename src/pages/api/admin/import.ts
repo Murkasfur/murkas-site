@@ -25,7 +25,7 @@ export const POST: APIRoute = async ({ request }) => {
       const url = String(b.url ?? '');
       const date = Number(b.date);
       if (!/^https:\/\/(t\.me|www\.tiktok\.com)\//.test(url) || !Number.isFinite(date)) return json({ error: 'плохие данные' }, 400);
-      return json(await importOne({ source, url, date, text: String(b.text ?? '').slice(0, 8000) }));
+      return json(await importOne({ source, url, date, text: String(b.text ?? '').slice(0, 8000), author: String(b.author ?? ''), fwd: String(b.fwd ?? '') }));
     }
     if (b.op === 'done') {
       const source = b.source === 'tiktok' ? 'tiktok' : 'telegram';

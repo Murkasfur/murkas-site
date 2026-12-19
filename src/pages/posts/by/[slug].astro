@@ -1,0 +1,9 @@
+---
+import Posts from '../../../components/pages/Posts.astro';
+import { env } from 'cloudflare:workers';
+export const prerender = false;
+const ok = await env.DB.prepare(`SELECT 1 FROM authors WHERE id = ? AND page = 1`).bind(Astro.params.slug ?? '').first();
+if (!ok) Astro.response.status = 404;
+---
+
+<Posts lang="en" author={Astro.params.slug} />

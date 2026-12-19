@@ -10,6 +10,7 @@ import Icon from '../../../components/Icon.astro';
 import { handlePost, oneOf } from '../../../lib/admin/kit';
 import { loadConfig } from '../../../lib/admin/studio';
 import { findPairs, getInfo, markDistinct, mergePair } from '../../../lib/admin/importer';
+import { listAuthors } from '../../../lib/authors';
 
 export const prerender = false;
 
@@ -29,6 +30,13 @@ const res = await handlePost(Astro, {
   },
   async bulk(f, arg) {
     const ids = f.getAll('ids').map(String).filter((x) => ID.test(x)).slice(0, 200);
+    if (arg === 'author') {
+      const a = String(f.get('author') ?? '');
+      if (!ids.length) return { ok: false, text: 'Ничего не отмечено' };
+      if (a && !(await env.DB.prepare(`SELECT 1 FROM authors WHERE id = ?`).bind(a).first())) return { ok: false, text: 'Нет такого автора' };
+      await env.DB.batch(ids.map((id) => env.DB.prepare(`UPDATE posts SET author_id = ? WHERE id = ? AND source != 'studio'`).bind(a || null, id)));
+      return a ? `Автор поставлен: ${ids.length}` : `Снова от Murkas: ${ids.length}`;
+    }
     const st = oneOf(arg, ['hidden', 'published'] as const);
     if (!ids.length || !st) return { ok: false, text: 'Ничего не отмечено' };
     await env.DB.batch(ids.map((id) => env.DB.prepare(`UPDATE posts SET status = ?, updated_at = datetime('now') WHERE id = ? AND source != 'studio'`).bind(st, id)));
@@ -38,19 +46,21 @@ const res = await handlePost(Astro, {
 if (res) return res;
 
 const cfg = await loadConfig(true);
+const authors = await listAuthors('ru', true);
 const info = await getInfo();
 const pairs = await findPairs();
 const sp = Astro.url.searchParams;
 const skip = Math.max(0, Number(sp.get('pair')) || 0) % Math.max(1, pairs.length);
 const pair = pairs[skip];
 
-type Row = { id: string; source: 'telegram' | 'tiktok'; status: string; text: string; published_at: string; media: number; videos: number; tiktok: number; has_tr: number };
+type Row = { id: string; source: 'telegram' | 'tiktok'; status: string; text: string; published_at: string; media: number; videos: number; tiktok: number; has_tr: number; author: string | null; fwd_from: string | null };
 const { results: all } = await env.DB.prepare(
   `SELECT p.id, p.source, p.status, coalesce(p.text_ru, p.text_en, '') AS text, p.published_at,
      (SELECT count(*) FROM post_media m WHERE m.post_id = p.id) AS media,
      (SELECT count(*) FROM post_media m WHERE m.post_id = p.id AND m.kind = 'video') AS videos,
      (SELECT count(*) FROM post_targets t WHERE t.post_id = p.id AND t.platform = 'tiktok' AND t.status = 'done') AS tiktok,
-     (CASE WHEN p.lang = 'ru' THEN p.text_en ELSE p.text_ru END) IS NOT NULL AS has_tr
+     (CASE WHEN p.lang = 'ru' THEN p.text_en ELSE p.text_ru END) IS NOT NULL AS has_tr,
+     (SELECT a.name FROM authors a WHERE a.id = p.author_id) AS author, p.fwd_from
    FROM posts p WHERE p.source IN ('telegram', 'tiktok') ORDER BY p.published_at DESC`,
 ).all<Row>();
 
@@ -149,7 +159,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
                 </span>
                 <a class="im-text" href={`/admin/posts/${r.id}`}>
                   <span class="md-body-medium">{short(r.text, 110)}</span>
-                  <span class="adm-sub">{fmt(r.published_at)}{r.media ? ` • ${r.media} медиа` : ''}</span>
+                  <span class="adm-sub">{r.author ? `${r.author} • ` : ''}{r.fwd_from ? 'переслано • ' : ''}{fmt(r.published_at)}{r.media ? ` • ${r.media} медиа` : ''}</span>
                 </a>
                 <span class:list={['adm-pill', r.status === 'published' ? 'is-good' : 'is-white']}>{r.status === 'published' ? 'На сайте' : 'Скрыт'}</span>
               </li>
@@ -160,6 +170,11 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
             <span class="md-body-medium" data-sel>Выбрано 0</span>
             <label class="adm-row im-tr"><input type="checkbox" data-translate checked />Перевести <span class="im-cost" data-cost></span></label>
             <span class="im-spacer"></span>
+            <select name="author" class="im-sel md-body-medium" aria-label="Автор">
+              <option value="">Murkas</option>
+              {authors.map((a) => <option value={a.id}>{a.name}{a.parody ? ' (пародия)' : ''}</option>)}
+            </select>
+            <button type="submit" class="md-btn md-btn--text im-light" name="_action" value="bulk:author">Поставить автора</button>
             <button type="submit" class="md-btn md-btn--text im-light" name="_action" value="bulk:hidden">Скрыть</button>
             <button type="button" class="md-btn md-btn--filled im-white" data-show>Показать на сайте</button>
           </div>
@@ -184,8 +199,8 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
   const flat = (t: TgText | undefined) =>
     typeof t === 'string' ? t : (t ?? []).map((x) => (typeof x === 'string' ? x : x.type === 'text_link' && x.href ? `[${x.text}](${x.href})` : x.text)).join('');
 
-  type Msg = { id: number; type: string; date: string; date_unixtime?: string; text?: TgText; photo?: string; file?: string; media_type?: string; mime_type?: string; forwarded_from?: string };
-  type Item = { url: string; date: number; text: string; files: string[] };
+  type Msg = { id: number; type: string; date: string; date_unixtime?: string; text?: TgText; photo?: string; file?: string; media_type?: string; mime_type?: string; forwarded_from?: string; author?: string };
+  type Item = { url: string; date: number; text: string; files: string[]; author?: string; fwd?: string };
 
   function telegramItems(j: { id?: number; messages?: Msg[] }, channel: string): Item[] {
     const out: Item[] = [];
@@ -205,7 +220,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
         continue;
       }
       const url = channel ? `https://t.me/${channel}/${m.id}` : `https://t.me/c/${j.id ?? 0}/${m.id}`;
-      last = { url, date: ts, text, files };
+      last = { url, date: ts, text, files, author: m.author, fwd: m.forwarded_from };
       lastTs = ts;
       out.push(last);
     }
@@ -270,7 +285,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
         if (!items.length) throw new Error('Постов в файле не нашлось');
         for (const [i, it] of items.entries()) {
           say(`Пост ${i + 1} из ${items.length}…`, i / items.length);
-          const r = await api({ op: 'post', source: src, url: it.url, date: it.date, text: it.text });
+          const r = await api({ op: 'post', source: src, url: it.url, date: it.date, text: it.text, author: it.author, fwd: it.fwd });
           posts++;
           if (r.existed) continue; // уже импортирован раньше, медиа не дублируем
           for (const path of it.files) {
@@ -361,6 +376,8 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
     padding: 12px 16px; border-radius: 16px; background: var(--md-inverse-surface, #2f312d); color: var(--md-inverse-on-surface, #f1f1eb);
   }
   .im-tr { gap: 6px; }
+  .im-sel { height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.4); background: transparent; color: inherit; }
+  .im-sel option { color: #1b1c1a; }
   .im-cost { opacity: 0.75; }
   .im-spacer { flex: 1; }
   .im-light { color: inherit; }

@@ -7,6 +7,7 @@
 import { env } from 'cloudflare:workers';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import Icon, { type IconName } from '../../../components/Icon.astro';
+import { listAuthors } from '../../../lib/authors';
 import { handlePost, done, str, torontoToUtc } from '../../../lib/admin/kit';
 import {
   getPost, savePost, saveTargets, deletePost, addMedia, removeMedia, orderMedia, translate, shorten, suggestTags, rewrite, ASSIST,
@@ -52,6 +53,11 @@ async function saveAll(f: FormData): Promise<Full> {
   if (flags && has('visible_on') && p.status !== 'draft')
     await env.DB.prepare(`UPDATE posts SET status = ? WHERE id = ?`).bind(f.get('visible') === '1' ? 'published' : 'hidden', id).run();
   for (const pl of PLATFORMS) if (has(`own_${pl.key}`)) await setOwnText(id, pl.key, str(f, `own_${pl.key}`, 20000));
+  if (has('author_on')) {
+    const a = String(f.get('author') ?? '');
+    const ok = !a || (await env.DB.prepare(`SELECT 1 FROM authors WHERE id = ?`).bind(a).first());
+    if (ok) await env.DB.prepare(`UPDATE posts SET author_id = ?, fwd_from = ? WHERE id = ?`).bind(a || null, str(f, 'fwd_from', 80), id).run();
+  }
   full = (await getPost(id))!;
   return full;
 }
@@ -248,6 +254,8 @@ const shortDate = (iso: string) => {
 };
 const views = post.views + (post.tg_views ?? 0);
 const viewsFmt = views >= 1000 ? `${(views / 1000).toFixed(1).replace('.', ',')} тыс.` : String(views);
+const authors = await listAuthors('ru', true);
+const postAuthor = (await env.DB.prepare(`SELECT author_id, fwd_from FROM posts WHERE id = ?`).bind(id).first<{ author_id: string | null; fwd_from: string | null }>()) ?? { author_id: null, fwd_from: null };
 const postJson = JSON.stringify({ lang: post.lang, text_ru: post.text_ru, text_en: post.text_en, tags: post.tags });
 const preset = cfg.presets.find((pr) => PLATFORMS.every((pl) => pr.platforms.includes(pl.key) === !!tgt(pl.key).enabled));
 const enabled = PLATFORMS.filter((pl) => tgt(pl.key).enabled);
@@ -493,6 +501,21 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
                 </div>
               </details>
               <div class="adm-sep" />
+              <input type="hidden" name="author_on" value="1" />
+              <div class="adm-toggle" style="align-items:flex-start">
+                <span class="adm-ico" style="width:44px;height:44px"><Icon name="face" size={22} /></span>
+                <span style="display:grid;gap:8px;flex:1">
+                  Автор
+                  <small>Чей это пост. Друзей и пародии заводишь в разделе <a href="/admin/authors">Авторы</a>.</small>
+                  <label class="adm-field"><span>Автор</span>
+                    <select name="author">
+                      <option value="">Murkas</option>
+                      {authors.map((a) => <option value={a.id} selected={postAuthor.author_id === a.id}>{a.name}{a.parody ? ' (пародия)' : ''}</option>)}
+                    </select>
+                  </label>
+                  <label class="adm-field"><span>Переслано от (необязательно)</span><input class="adm-input" name="fwd_from" value={postAuthor.fwd_from ?? ''} maxlength="80" placeholder="Пусто - не пересланный" /></label>
+                </span>
+              </div>
               <label class="adm-toggle" style="align-items:flex-start">
                 <span class="adm-ico" style="width:44px;height:44px"><Icon name="visibility_off" size={22} /></span>
                 <span>
@@ -503,7 +526,7 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
               </label>
               <label class="adm-toggle">
                 <span class="adm-ico" style="width:44px;height:44px"><Icon name="push_pin" size={22} /></span>
-                <span>Закрепить наверху ленты<small>Пост будет первым на /posts</small></span>
+                <span>Закрепить<small>На посте будет плашка «Закреплено». Место в ленте по дате не меняется</small></span>
                 <span class="adm-switch"><input type="checkbox" name="pinned" value="1" checked={!!post.pinned} /><span class="adm-switch__track" /></span>
               </label>
               {post.status !== 'draft' && (
@@ -709,6 +732,14 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
               <h3>Видимость</h3>
               <label class="adm-toggle"><span>Показывать на сайте</span><span class="adm-switch"><input type="checkbox" name="visible" value="1" checked={post.status === 'published'} /><span class="adm-switch__track" /></span></label>
               <label class="adm-toggle"><span>Закрепить наверху</span><span class="adm-switch"><input type="checkbox" name="pinned" value="1" checked={!!post.pinned} /><span class="adm-switch__track" /></span></label>
+              <input type="hidden" name="author_on" value="1" />
+              <input type="hidden" name="fwd_from" value={postAuthor.fwd_from ?? ''} />
+              <label class="adm-field"><span>Автор</span>
+                <select name="author" onchange="this.form.requestSubmit()">
+                  <option value="">Murkas</option>
+                  {authors.map((au) => <option value={au.id} selected={postAuthor.author_id === au.id}>{au.name}{au.parody ? ' (пародия)' : ''}</option>)}
+                </select>
+              </label>
               <label class="adm-toggle"><span>Чувствительный контент<small style="color:var(--md-primary)">Размытие и плашка 18+</small></span><span class="adm-switch"><input type="checkbox" name="sensitive" value="1" checked={!!post.sensitive} /><span class="adm-switch__track" /></span></label>
             </section>
             <section>

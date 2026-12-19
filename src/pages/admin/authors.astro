@@ -1,0 +1,210 @@
+---
+// Авторы постов: друзья, которые пишут в канал, и пародийные аккаунты.
+// Слева список с числом постов, справа выбранный автор (?id=): имя, адрес страницы, аватар,
+// описание RU/EN, ссылки, «Пародия», «Своя страница», как он записан в выгрузках.
+// «Это я» - имя из выгрузки на самом деле Рома: автор убирается, посты снова от Murkas.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, file, putImage, dropImage } from '../../lib/admin/kit';
+import { slugify, addSelf, type AuthorRow } from '../../lib/authors';
+
+export const prerender = false;
+
+const ID = /^[a-z0-9-]{1,40}$/;
+const getRow = (id: string) => env.DB.prepare(`SELECT * FROM authors WHERE id = ?`).bind(id).first<AuthorRow>();
+const lines = (s: string | null) => (s ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+
+const res = await handlePost(Astro, {
+  async create(f) {
+    const name = str(f, 'name', 80);
+    if (!name) return { ok: false, text: 'Нужно имя' };
+    let id = slugify(name);
+    for (let k = 2; await getRow(id); k++) id = `${slugify(name)}-${k}`;
+    await env.DB.prepare(`INSERT INTO authors (id, name, aliases, parody) VALUES (?, ?, ?, ?)`).bind(id, name, JSON.stringify([name]), f.get('parody') === '1' ? 1 : 0).run();
+    return { text: 'Автор добавлен', to: `/admin/authors?id=${id}` };
+  },
+  async save(f) {
+    const id = String(f.get('id') ?? '');
+    const row = await getRow(id);
+    if (!row) return { ok: false, text: 'Нет такого автора' };
+    const name = str(f, 'name', 80);
+    if (!name) return { ok: false, text: 'Нужно имя' };
+    const slug = slugify(str(f, 'slug', 40) ?? id);
+    if (slug !== id && (await getRow(slug))) return { ok: false, text: `Адрес /posts/by/${slug} уже занят` };
+    const links = lines(str(f, 'links', 3000)).map((l) => {
+      const [a, b] = l.includes('|') ? l.split('|').map((x) => x.trim()) : [l.replace(/^https?:\/\/(www\.)?/, '').split('/')[0], l];
+      return { label: a.slice(0, 40), url: b };
+    }).filter((l) => /^https?:\/\/\S+$/.test(l.url)).slice(0, 10);
+    const aliases = [...new Set([name, ...lines(str(f, 'aliases', 2000))])].slice(0, 30);
+    await env.DB.prepare(
+      `UPDATE authors SET id = ?, name = ?, name_en = ?, bio_ru = ?, bio_en = ?, links = ?, parody = ?, page = ?, aliases = ? WHERE id = ?`,
+    ).bind(slug, name, str(f, 'name_en', 80), str(f, 'bio_ru', 600), str(f, 'bio_en', 600), JSON.stringify(links), f.get('parody') === '1' ? 1 : 0, f.get('page') === '1' ? 1 : 0, JSON.stringify(aliases), id).run();
+    if (slug !== id) await env.DB.prepare(`UPDATE posts SET author_id = ? WHERE author_id = ?`).bind(slug, id).run();
+    return { text: 'Сохранило', to: `/admin/authors?id=${slug}` };
+  },
+  async avatar(f) {
+    const id = String(f.get('id') ?? '');
+    const row = await getRow(id);
+    const img = file(f, 'avatar');
+    if (!row || !img) return { ok: false, text: 'Выбери картинку' };
+    try {
+      const name = await putImage(img);
+      await env.DB.prepare(`UPDATE authors SET avatar = ? WHERE id = ?`).bind(`media/${name}`, id).run();
+      if (row.avatar) await dropImage(row.avatar.split('/').pop());
+    } catch (e) {
+      return { ok: false, text: e instanceof Error ? e.message : 'Не загрузилось' };
+    }
+    return { text: 'Аватар обновлён', to: `/admin/authors?id=${id}` };
+  },
+  async noavatar(f) {
+    const id = String(f.get('id') ?? '');
+    const row = await getRow(id);
+    if (row?.avatar) {
+      await env.DB.prepare(`UPDATE authors SET avatar = NULL WHERE id = ?`).bind(id).run();
+      await dropImage(row.avatar.split('/').pop());
+    }
+    return { text: 'Аватар убран, будет буква', to: `/admin/authors?id=${id}` };
+  },
+  async merge(f) {
+    const id = String(f.get('id') ?? '');
+    const into = String(f.get('into') ?? '');
+    const a = await getRow(id), b = await getRow(into);
+    if (!a || !b || a.id === b.id) return { ok: false, text: 'Выбери, с кем склеить' };
+    const al = [...new Set([...JSON.parse(b.aliases ?? '[]'), ...JSON.parse(a.aliases ?? '[]'), a.name])];
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE posts SET author_id = ? WHERE author_id = ?`).bind(b.id, a.id),
+      env.DB.prepare(`UPDATE authors SET aliases = ? WHERE id = ?`).bind(JSON.stringify(al), b.id),
+      env.DB.prepare(`DELETE FROM authors WHERE id = ?`).bind(a.id),
+    ]);
+    return { text: `Склеено с «${b.name}»`, to: `/admin/authors?id=${b.id}` };
+  },
+  async me(f) {
+    const a = await getRow(String(f.get('id') ?? ''));
+    if (!a) return { ok: false, text: 'Нет такого автора' };
+    for (const n of [a.name, ...JSON.parse(a.aliases ?? '[]')]) await addSelf(n);
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE posts SET author_id = NULL WHERE author_id = ?`).bind(a.id),
+      env.DB.prepare(`DELETE FROM authors WHERE id = ?`).bind(a.id),
+    ]);
+    if (a.avatar) await dropImage(a.avatar.split('/').pop());
+    return { text: 'Понял, это ты. Посты снова от Murkas, при следующем импорте это имя тоже будет твоим', to: '/admin/authors' };
+  },
+  async delete(f) {
+    const a = await getRow(String(f.get('id') ?? ''));
+    if (!a) return { ok: false, text: 'Нет такого автора' };
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE posts SET author_id = NULL WHERE author_id = ?`).bind(a.id),
+      env.DB.prepare(`DELETE FROM authors WHERE id = ?`).bind(a.id),
+    ]);
+    if (a.avatar) await dropImage(a.avatar.split('/').pop());
+    return { text: 'Автор удалён, его посты теперь от Murkas', to: '/admin/authors' };
+  },
+});
+if (res) return res;
+
+const { results: list } = await env.DB.prepare(
+  `SELECT a.*, (SELECT count(*) FROM posts p WHERE p.author_id = a.id) AS n,
+          (SELECT count(*) FROM posts p WHERE p.author_id = a.id AND p.status = 'published') AS live
+   FROM authors a ORDER BY n DESC, a.name`,
+).all<AuthorRow & { n: number; live: number }>();
+const selId = Astro.url.searchParams.get('id');
+const sel = list.find((a) => a.id === selId) ?? null;
+const initial = (n: string) => [...n.replace(/^[^\p{L}\p{N}]+/u, '')][0]?.toUpperCase() ?? '?';
+const plural = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? 'пост' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'поста' : 'постов');
+const linksText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as { label: string; url: string }[]).map((l) => `${l.label} | ${l.url}`).join('\n'); } catch { return ''; } };
+const aliasText = (s: string | null) => { try { return (JSON.parse(s ?? '[]') as string[]).join('\n'); } catch { return ''; } };
+---
+
+<AdminLayout title="Авторы" active="authors">
+  <p slot="sub" class="adm-sub">Друзья, которые пишут в канал, и пародии. Пост без автора - от Murkas. Из выгрузки Telegram авторы заводятся сами по подписям и пересылкам.</p>
+
+  <div class="adm-split">
+    <div class="adm-rows">
+      {list.map((a) => (
+        <a class:list={['adm-item', 'au-row', { 'is-selected': sel?.id === a.id }]} href={`/admin/authors?id=${a.id}`}>
+          <span class:list={['au-ava', a.parody ? 'is-parody' : 'is-friend']}>{a.avatar ? <img src={`/media/${a.avatar.split('/').pop()}?w=400`} alt="" /> : initial(a.name)}</span>
+          <span class="adm-row__main">
+            <span class="md-title-small">{a.name}{a.name_en ? ` / ${a.name_en}` : ''}</span>
+            <span class="adm-sub">{a.n} {plural(a.n)}{a.n !== a.live ? `, на сайте ${a.live}` : ''} • {a.page ? `/posts/by/${a.id}` : 'без страницы'}</span>
+          </span>
+          {a.parody ? <span class="adm-pill is-ok">Пародия</span> : null}
+        </a>
+      ))}
+      {!list.length && <p class="adm-dashed adm-sub">Авторов пока нет. Они появятся после импорта из Telegram или добавь вручную.</p>}
+
+      <form method="post" class="adm-card au-new">
+        <h2 class="md-title-medium">Новый автор</h2>
+        <label class="adm-field"><span>Имя</span><input class="adm-input" name="name" required maxlength="80" placeholder="Вася" /></label>
+        <label class="adm-toggle"><span>Пародийный аккаунт<small>На постах и странице будет плашка «Пародия»</small></span><span class="adm-switch"><input type="checkbox" name="parody" value="1" /><span class="adm-switch__track" /></span></label>
+        <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled" name="_action" value="create"><Icon name="add" size={18} />Добавить</button></div>
+      </form>
+    </div>
+
+    <aside>
+      {sel ? (
+        <div class="adm-card">
+          <div class="adm-row" style="gap:16px">
+            <span class:list={['au-ava au-ava--big', sel.parody ? 'is-parody' : 'is-friend']}>{sel.avatar ? <img src={`/media/${sel.avatar.split('/').pop()}?w=400`} alt="" /> : initial(sel.name)}</span>
+            <div style="display:grid;gap:6px">
+              <form method="post" enctype="multipart/form-data">
+                <input type="hidden" name="id" value={sel.id} />
+                <label class="md-btn md-btn--tonal md-btn--sm adm-filebtn"><Icon name="photo_camera" size={18} />{sel.avatar ? 'Сменить аватар' : 'Загрузить аватар'}<input type="file" name="avatar" accept="image/*" hidden onchange="this.form.requestSubmit(this.form.querySelector('[value=avatar]'))" /></label>
+                <button hidden name="_action" value="avatar">avatar</button>
+                {sel.avatar && <button class="md-btn md-btn--text md-btn--sm" name="_action" value="noavatar">Убрать, будет буква</button>}
+              </form>
+              {sel.page ? <a class="adm-link" href={`/ru/posts/by/${sel.id}`} target="_blank" rel="noopener">Открыть страницу<Icon name="arrow_outward" size={16} /></a> : null}
+            </div>
+          </div>
+
+          <form method="post" class="au-form">
+            <input type="hidden" name="id" value={sel.id} />
+            <label class="adm-field"><span>Имя</span><input class="adm-input" name="name" value={sel.name} required maxlength="80" /></label>
+            <label class="adm-field"><span>Имя на английском</span><input class="adm-input" name="name_en" value={sel.name_en ?? ''} maxlength="80" placeholder="Пусто - как по-русски" /></label>
+            <label class="adm-field"><span>Адрес страницы: /posts/by/…</span><input class="adm-input" name="slug" value={sel.id} maxlength="40" pattern="[a-z0-9-]+" /></label>
+            <label class="adm-field"><span>Описание</span><textarea name="bio_ru" rows="3" maxlength="600">{sel.bio_ru ?? ''}</textarea></label>
+            <label class="adm-field"><span>Описание на английском</span><textarea name="bio_en" rows="3" maxlength="600">{sel.bio_en ?? ''}</textarea></label>
+            <label class="adm-field"><span>Ссылки, по одной в строке: Подпись | https://…</span><textarea name="links" rows="3" placeholder="Telegram | https://t.me/vasya">{linksText(sel.links)}</textarea></label>
+            <label class="adm-toggle"><span>Пародийный аккаунт<small>Плашка «Пародия» и пояснение, что это шутка. Ссылки на соцсети не показываются</small></span><span class="adm-switch"><input type="checkbox" name="parody" value="1" checked={!!sel.parody} /><span class="adm-switch__track" /></span></label>
+            <label class="adm-toggle"><span>Своя страница<small>Выключи, и на постах останется только имя</small></span><span class="adm-switch"><input type="checkbox" name="page" value="1" checked={!!sel.page} /><span class="adm-switch__track" /></span></label>
+            <details class="adm-soft">
+              <summary class="md-label-large">Как записан в выгрузках</summary>
+              <label class="adm-field" style="margin-top:12px"><span>Варианты имени, по одному в строке</span><textarea name="aliases" rows="3">{aliasText(sel.aliases)}</textarea></label>
+              <p class="adm-sub">По этим именам импорт узнаёт автора в подписях и пересылках.</p>
+            </details>
+            <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled" name="_action" value="save">Сохранить</button></div>
+          </form>
+
+          <div class="adm-sep" />
+          {list.length > 1 && (
+            <form method="post" class="adm-row" style="gap:8px;flex-wrap:wrap">
+              <input type="hidden" name="id" value={sel.id} />
+              <label class="adm-field" style="flex:1;min-width:180px"><span>Это тот же человек, что</span>
+                <select name="into">{list.filter((a) => a.id !== sel.id).map((a) => <option value={a.id}>{a.name}</option>)}</select>
+              </label>
+              <button class="md-btn md-btn--outlined" name="_action" value="merge">Склеить</button>
+            </form>
+          )}
+          <form method="post" class="adm-actions">
+            <input type="hidden" name="id" value={sel.id} />
+            <button class="md-btn md-btn--text" name="_action" value="me" data-confirm="Это имя - ты? Автор пропадёт, его посты станут от Murkas.">Это я</button>
+            <button class="md-btn md-btn--text" name="_action" value="delete" data-confirm="Удалить автора? Его посты останутся и станут от Murkas.">Удалить автора</button>
+          </form>
+        </div>
+      ) : (
+        <p class="adm-dashed adm-sub">Выбери автора слева.</p>
+      )}
+    </aside>
+  </div>
+</AdminLayout>
+
+<style>
+  .au-row { min-height: 62px; }
+  .au-ava { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: none; font-weight: 500; font-size: 18px; }
+  .au-ava img { width: 100%; height: 100%; object-fit: cover; }
+  .au-ava.is-friend { background: var(--md-tertiary-container, #b6e35a); color: var(--md-on-tertiary-container, #486400); }
+  .au-ava.is-parody { background: var(--md-primary-container, #e0244c); color: var(--md-on-primary-container, #fffbff); }
+  .au-ava--big { width: 72px; height: 72px; font-size: 32px; }
+  .au-form { display: grid; gap: 12px; }
+  .au-new { margin-top: 16px; }
+</style>
