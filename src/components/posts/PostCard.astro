@@ -20,7 +20,6 @@ const linkIcon = (k: string) => ({ telegram: 'telegram', x: 'x', tiktok: 'tiktok
 // «Также в»: все копии поста плюс оригинал импорта, без повторов
 const also = [...p.links.map((l) => ({ key: l.platform as string, name: l.name, url: l.url })), ...(p.sourceUrl && !p.links.some((l) => l.url === p.sourceUrl) ? [{ key: p.source as string, name: p.source === 'tiktok' ? 'TikTok' : 'Telegram', url: p.sourceUrl }] : [])];
 const other = localizePath(`/posts/${p.id}`, lang === 'ru' ? 'en' : 'ru');
-const cols = Math.min(p.media.length, 2);
 const n = p.views >= 1000 ? `${(p.views / 1000).toFixed(1).replace('.0', '').replace('.', lang === 'ru' ? ',' : '.')}${lang === 'ru' ? ' тыс.' : 'K'}` : String(p.views);
 const views = lang === 'ru'
   ? `${n} ${p.views % 10 === 1 && p.views % 100 !== 11 ? 'просмотр' : [2, 3, 4].includes(p.views % 10) && ![12, 13, 14].includes(p.views % 100) ? 'просмотра' : 'просмотров'}`
@@ -47,15 +46,27 @@ const views = lang === 'ru'
   {p.text && <div class="post__text md-body-large" lang={p.lang} set:html={html} />}
 
   {p.media.length > 0 && (
-    <div class:list={['post__media', `post__media--${cols}`, { 'is-sensitive': p.sensitive }]} data-sensitive={p.sensitive ? '' : undefined}>
-      {p.media.slice(0, single ? 20 : 4).map((m, i) =>
-        m.kind === 'video' ? (
-          <video src={`/media/${m.file}`} controls preload="metadata" playsinline class="post__img" />
-        ) : (
-          <img src={`/media/${m.file}?w=${cols > 1 ? 800 : 1600}`} alt="" loading={i ? 'lazy' : undefined} class="post__img" />
-        ),
+    // Галерея: листается свайпом или стрелками, по клику открывается на весь экран
+    <div class:list={['post__media', { 'is-sensitive': p.sensitive, 'is-many': p.media.length > 1 }]} data-sensitive={p.sensitive ? '' : undefined} data-gallery>
+      <div class="gal__track" data-track>
+        {p.media.map((m, i) =>
+          m.kind === 'video' ? (
+            <div class="gal__slide"><video src={`/media/${m.file}`} controls preload="metadata" playsinline class="post__img" /></div>
+          ) : (
+            <button type="button" class="gal__slide" data-open={i} aria-label={`${i + 1} / ${p.media.length}`}>
+              <img src={`/media/${m.file}?w=1600`} srcset={`/media/${m.file}?w=800 800w, /media/${m.file}?w=1600 1600w`} sizes="(max-width: 900px) 100vw, 800px" alt="" loading={i ? 'lazy' : undefined} class="post__img" data-full={`/media/${m.file}?w=1600`} />
+            </button>
+          ),
+        )}
+      </div>
+      {p.media.length > 1 && (
+        <>
+          <button type="button" class="gal__nav gal__nav--prev" data-step="-1" aria-label="←" hidden><Icon name="chevron_left" size={24} /></button>
+          <button type="button" class="gal__nav gal__nav--next" data-step="1" aria-label="→"><Icon name="chevron_right" size={24} /></button>
+          <span class="gal__count md-label-medium" data-count>1 / {p.media.length}</span>
+          <span class="gal__dots" aria-hidden="true">{p.media.slice(0, 12).map((_, i) => <i class:list={{ 'is-on': i === 0 }} />)}</span>
+        </>
       )}
-      {!single && p.media.length > 4 && <a class="post__more md-title-medium" href={href}>+{p.media.length - 4}</a>}
       {p.sensitive && (
         <div class="post__veil">
           <Icon name="visibility_off" size={36} />
@@ -90,3 +101,145 @@ const views = lang === 'ru'
     {p.auto && <span class="post__auto md-label-medium">{t('posts.autoShort')} · <a href={other} lang={lang === 'ru' ? 'en' : 'ru'}>{t('posts.original')}</a></span>}
   </footer>
 </article>
+
+<script>
+  // Галереи постов (и в ленте, и в подгруженных при прокрутке, и в админке): всё через делегирование
+  const track = (g: Element) => g.querySelector<HTMLElement>('[data-track]')!;
+  const index = (t: HTMLElement) => Math.round(t.scrollLeft / Math.max(1, t.clientWidth));
+  function sync(g: HTMLElement) {
+    const t = track(g);
+    const i = index(t);
+    const n = t.children.length;
+    const c = g.querySelector('[data-count]');
+    if (c) c.textContent = `${i + 1} / ${n}`;
+    g.querySelectorAll('.gal__dots i').forEach((d, k) => d.classList.toggle('is-on', k === i));
+    const prev = g.querySelector<HTMLElement>('[data-step="-1"]');
+    const next = g.querySelector<HTMLElement>('[data-step="1"]');
+    if (prev) prev.hidden = i === 0;
+    if (next) next.hidden = i >= n - 1;
+    // ушли со слайда с видео - ставим на паузу
+    t.querySelectorAll('video').forEach((v) => { if (v.closest('.gal__slide') !== t.children[i]) v.pause(); });
+  }
+  document.addEventListener('scroll', (e) => {
+    const g = (e.target as HTMLElement).closest?.('[data-gallery]') as HTMLElement | null;
+    if (g && (e.target as HTMLElement).matches('[data-track]')) sync(g);
+  }, true);
+
+  // просмотр на весь экран
+  let box: HTMLDialogElement | null = null;
+  function viewer(urls: string[], start: number) {
+    if (!box) {
+      box = document.createElement('dialog');
+      box.className = 'gal-view';
+      box.innerHTML = '<div class="gal-view__track" data-vtrack></div><button type="button" class="gal-view__x" data-vclose aria-label="Закрыть">✕</button><button type="button" class="gal__nav gal__nav--prev" data-vstep="-1" aria-label="←">‹</button><button type="button" class="gal__nav gal__nav--next" data-vstep="1" aria-label="→">›</button><span class="gal__count gal-view__count" data-vcount></span>';
+      document.body.append(box);
+      const vt = box.querySelector<HTMLElement>('[data-vtrack]')!;
+      const vsync = () => {
+        const i = index(vt);
+        box!.querySelector('[data-vcount]')!.textContent = `${i + 1} / ${vt.children.length}`;
+        box!.querySelector<HTMLElement>('[data-vstep="-1"]')!.hidden = i === 0;
+        box!.querySelector<HTMLElement>('[data-vstep="1"]')!.hidden = i >= vt.children.length - 1;
+      };
+      vt.addEventListener('scroll', vsync, { passive: true });
+      box.addEventListener('click', (e) => {
+        const el = e.target as HTMLElement;
+        const st = el.closest<HTMLElement>('[data-vstep]');
+        if (st) return vt.scrollBy({ left: Number(st.dataset.vstep) * vt.clientWidth, behavior: 'smooth' });
+        if (el.closest('[data-vclose]') || el.classList.contains('gal-view__slide') || el === box) box!.close();
+      });
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') vt.scrollBy({ left: (e.key === 'ArrowRight' ? 1 : -1) * vt.clientWidth, behavior: 'smooth' });
+      });
+      box.addEventListener('close', () => document.documentElement.style.removeProperty('overflow'));
+      (box as unknown as { vsync: () => void }).vsync = vsync;
+    }
+    const vt = box.querySelector<HTMLElement>('[data-vtrack]')!;
+    vt.innerHTML = urls.map((u) => `<div class="gal-view__slide"><img src="${u}" alt="" /></div>`).join('');
+    box.showModal();
+    document.documentElement.style.overflow = 'hidden';
+    vt.scrollLeft = start * vt.clientWidth;
+    (box as unknown as { vsync: () => void }).vsync();
+  }
+
+  document.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement;
+    const g = el.closest<HTMLElement>('[data-gallery]');
+    if (!g || g.classList.contains('is-sensitive')) return;
+    const step = el.closest<HTMLElement>('[data-step]');
+    if (step) {
+      const t = track(g);
+      t.scrollBy({ left: Number(step.dataset.step) * t.clientWidth, behavior: 'smooth' });
+      return;
+    }
+    const open = el.closest<HTMLElement>('[data-open]');
+    if (open) {
+      const imgs = [...g.querySelectorAll<HTMLImageElement>('img[data-full]')];
+      const urls = imgs.map((x) => x.dataset.full!);
+      viewer(urls, Math.max(0, imgs.indexOf(open.querySelector('img')!)));
+    }
+  });
+</script>
+
+<style is:global>
+  /* карточка поста и галерея: нужны и в ленте, и в админке (вид «Как на сайте») */
+  .post { display: grid; gap: 14px; padding: 20px; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); color: var(--md-on-surface); }
+  .post__head { display: flex; align-items: center; gap: 12px; }
+  .post__ava { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--md-surface-variant); color: var(--md-on-surface-variant); flex: none; }
+  .post__who { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .post__date { color: var(--md-on-surface-variant); text-decoration: none; width: fit-content; }
+  .post__date:hover { text-decoration: underline; }
+  .post__cw { padding: 4px 10px; border-radius: 8px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); white-space: nowrap; }
+  .post__source { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: 12px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); white-space: nowrap; }
+  .post__pin { display: inline-flex; align-items: center; gap: 4px; color: var(--md-primary); }
+  .post__text { overflow-wrap: anywhere; }
+  .post__text a { color: var(--md-primary); }
+  .post__tiktok { width: min(100%, 240px); aspect-ratio: 240 / 426; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
+  .post__tiktok iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .post__media { position: relative; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
+  .gal__track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .gal__track::-webkit-scrollbar { display: none; }
+  .gal__slide { flex: 0 0 100%; scroll-snap-align: center; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: zoom-in; min-width: 0; }
+  div.gal__slide { cursor: auto; }
+  .post__img { display: block; width: 100%; max-height: 640px; object-fit: contain; }
+  .is-many .gal__slide { height: min(560px, 75vw); }
+  .is-many .post__img { width: 100%; height: 100%; max-height: none; }
+  video.post__img { background: #000; }
+  .gal__nav { position: absolute; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgb(0 0 0 / 0.45); color: #fff; cursor: pointer; font-size: 28px; line-height: 1; }
+  .gal__nav:hover { background: rgb(0 0 0 / 0.65); }
+  .gal__nav[hidden] { display: none; }
+  .gal__nav--prev { left: 12px; }
+  .gal__nav--next { right: 12px; }
+  .gal__count { position: absolute; top: 12px; right: 12px; padding: 4px 10px; border-radius: 12px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none; }
+  .gal__dots { position: absolute; left: 50%; bottom: 12px; translate: -50% 0; display: flex; gap: 6px; pointer-events: none; }
+  .gal__dots i { width: 6px; height: 6px; border-radius: 50%; background: rgb(255 255 255 / 0.55); box-shadow: 0 0 2px rgb(0 0 0 / 0.4); }
+  .gal__dots i.is-on { background: #fff; }
+  .post__media.is-sensitive .gal__nav, .post__media.is-sensitive .gal__count, .post__media.is-sensitive .gal__dots { display: none; }
+  .gal-view { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(0 0 0 / 0.96); }
+  .gal-view::backdrop { background: rgb(0 0 0 / 0.6); }
+  .gal-view__track { display: flex; width: 100%; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .gal-view__track::-webkit-scrollbar { display: none; }
+  .gal-view__slide { flex: 0 0 100%; display: grid; place-items: center; scroll-snap-align: center; padding: 24px; box-sizing: border-box; }
+  .gal-view__slide img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .gal-view__x { position: absolute; top: 16px; right: 16px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgb(255 255 255 / 0.12); color: #fff; font-size: 20px; cursor: pointer; }
+  .gal-view__count { top: 24px; left: 24px; right: auto; }
+  .post__veil { display: none; }
+  .post__media.is-sensitive { min-height: 280px; background: var(--md-inverse-surface); }
+  .post__media.is-sensitive .post__img { filter: blur(28px) saturate(0.8); transform: scale(1.08); opacity: 0.5; }
+  .post__media.is-sensitive .gal__track { overflow: hidden; }
+  .post__media.is-sensitive video { pointer-events: none; }
+  .post__media.is-sensitive .post__veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; color: var(--md-inverse-on-surface); }
+  .post__veil .md-btn { margin-top: 4px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .post__adult { color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+  .post__tags { color: var(--md-secondary); margin: 0; overflow-wrap: anywhere; }
+  .post__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--md-on-surface-variant); }
+  .post__links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .post__dot { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .post__dot:hover { filter: brightness(1.1); }
+  .post__views { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+  .post__auto a { color: inherit; }
+  .post__auto a:hover { color: var(--md-primary); }
+  @media (max-width: 600px) {
+    .post { padding: 16px; border-radius: 20px; }
+    .post__cw { display: none; }
+  }
+</style>

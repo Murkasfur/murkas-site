@@ -857,6 +857,7 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
     .pe-browser__page { padding: 16px 12px; }
     .pe-banner { flex-wrap: wrap; }
   }
+  .pe-upl { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 100; padding: 12px 20px; border-radius: 12px; background: var(--md-inverse-surface, #30302f); color: var(--md-inverse-on-surface, #f3f0ee); font: 500 14px/20px var(--font, inherit); box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); }
 </style>
 
 <script>
@@ -958,14 +959,40 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
     // 18+ и смена языка оригинала сразу сохраняются (меняют подписи и платформы)
     form.querySelectorAll('[data-lang], [data-sens]').forEach((r) => r.addEventListener('change', () => form.requestSubmit()));
     // выбор файлов сразу загружает
+    // сначала сжимаем в браузере, потом шлём по одному файлу (большие видео не упираются в лимит запроса),
+    // в конце сохраняем пост, чтобы не потерять набранный текст
     form.querySelectorAll<HTMLInputElement>('[data-upload]').forEach((i) =>
-      i.addEventListener('change', () => {
-        if (!i.files?.length) return;
-        const a = document.createElement('input');
-        a.type = 'hidden';
-        a.name = '_action';
-        a.value = 'upload';
-        form.append(a);
+      i.addEventListener('change', async () => {
+        const files = [...(i.files ?? [])];
+        if (!files.length) return;
+        i.value = '';
+        const box = document.createElement('div');
+        box.className = 'pe-upl';
+        document.body.append(box);
+        const say = (t: string) => (box.textContent = t);
+        const { compress, sizeLine, VIDEO_LIMIT } = await import('../../../lib/admin/compress');
+        const postId = location.pathname.split('/').filter(Boolean).pop()!;
+        const errs: string[] = [];
+        for (const [n, f] of files.entries()) {
+          const head = files.length > 1 ? `${n + 1} из ${files.length}: ` : '';
+          say(`${head}сжимаю ${f.name}…`);
+          const small = await compress(f, (p) => say(`${head}сжимаю видео ${Math.round(p * 100)}%`));
+          if (/^video\//.test(small.type) && small.size > VIDEO_LIMIT) {
+            errs.push(`${f.name}: даже после сжатия больше 90 МБ`);
+            continue;
+          }
+          say(`${head}загружаю ${sizeLine(f.size, small.size)}…`);
+          const fd = new FormData();
+          fd.set('post', postId);
+          fd.set('file', small);
+          const r = await fetch('/api/admin/import', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ error: 'сеть' }));
+          if (!r.added) errs.push(`${f.name}: ${r.error ?? 'не загрузилось'}`);
+        }
+        if (errs.length) {
+          say(errs.join(' • '));
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+        say('Сохраняю…');
         form.requestSubmit();
       }),
     );

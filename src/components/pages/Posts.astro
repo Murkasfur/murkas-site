@@ -215,40 +215,6 @@ const where = [
   .feed__where:hover { color: var(--md-primary); }
   .feed__wico { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--md-surface-container-high); flex: none; }
 
-  .post { display: grid; gap: 14px; padding: 20px; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); color: var(--md-on-surface); }
-  .post__head { display: flex; align-items: center; gap: 12px; }
-  .post__ava { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--md-surface-variant); color: var(--md-on-surface-variant); flex: none; }
-  .post__who { display: grid; gap: 2px; flex: 1; min-width: 0; }
-  .post__date { color: var(--md-on-surface-variant); text-decoration: none; width: fit-content; }
-  .post__date:hover { text-decoration: underline; }
-  .post__cw { padding: 4px 10px; border-radius: 8px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); white-space: nowrap; }
-  .post__source { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 10px; border-radius: 12px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); white-space: nowrap; }
-  .post__pin { display: inline-flex; align-items: center; gap: 4px; color: var(--md-primary); }
-  .post__text { overflow-wrap: anywhere; }
-  .post__text a { color: var(--md-primary); }
-  .post__tiktok { width: min(100%, 240px); aspect-ratio: 240 / 426; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
-  .post__tiktok iframe { width: 100%; height: 100%; border: 0; display: block; }
-  .post__media { position: relative; display: grid; gap: 4px; border-radius: 16px; overflow: hidden; background: var(--md-surface-container-high); }
-  .post__media--2 { grid-template-columns: 1fr 1fr; }
-  .post__media--2 .post__img { aspect-ratio: 1; }
-  .post__img { width: 100%; max-height: 640px; object-fit: cover; display: block; }
-  video.post__img { object-fit: contain; background: #000; }
-  .post__more { position: absolute; right: 12px; bottom: 12px; padding: 6px 14px; border-radius: 16px; background: rgb(0 0 0 / 0.6); color: #fff; text-decoration: none; }
-  .post__veil { display: none; }
-  .post__media.is-sensitive { min-height: 280px; background: var(--md-inverse-surface); }
-  .post__media.is-sensitive .post__img { filter: blur(28px) saturate(0.8); transform: scale(1.08); opacity: 0.5; }
-  .post__media.is-sensitive video { pointer-events: none; }
-  .post__media.is-sensitive .post__veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; color: var(--md-inverse-on-surface); }
-  .post__veil .md-btn { margin-top: 4px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
-  .post__adult { color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
-  .post__tags { color: var(--md-secondary); margin: 0; overflow-wrap: anywhere; }
-  .post__foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--md-on-surface-variant); }
-  .post__links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .post__dot { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
-  .post__dot:hover { filter: brightness(1.1); }
-  .post__views { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
-  .post__auto a { color: inherit; }
-  .post__auto a:hover { color: var(--md-primary); }
   @media (max-width: 1100px) {
     .feed { grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .feed__side { position: static; order: -1; }
@@ -260,7 +226,5 @@ const where = [
     .feed__search { width: 100%; }
     .feed__filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
     .feed__chip { flex: none; }
-    .post { padding: 16px; border-radius: 20px; }
-    .post__cw { display: none; }
   }
 </style>

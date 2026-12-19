@@ -171,6 +171,7 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
 </AdminLayout>
 
 <script>
+  import { compress, VIDEO_LIMIT } from '../../../lib/admin/compress';
   const api = (body: unknown) =>
     fetch('/api/admin/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => {
       const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
@@ -275,11 +276,14 @@ const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\/
           for (const path of it.files) {
             const f = byPath.get(path);
             if (!f) continue;
+            say(`Пост ${i + 1} из ${items.length}: сжимаю ${f.name}…`);
+            const small = await compress(f, (p) => say(`Пост ${i + 1} из ${items.length}: видео ${Math.round(p * 100)}%`));
+            if (small.size > VIDEO_LIMIT) { errors++; continue; }
             const fd = new FormData();
             fd.set('post', r.id);
-            fd.set('file', f);
+            fd.set('file', small);
             const up = await fetch('/api/admin/import', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ error: 'сеть' }));
-            if (up.added) /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name) ? videos++ : photos++;
+            if (up.added) /^video\//.test(small.type) ? videos++ : photos++;
             else errors++;
           }
         }
