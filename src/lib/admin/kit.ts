@@ -68,9 +68,11 @@ export async function handlePost(Astro: AstroGlobal, actions: Record<string, (f:
   } catch {
     return fail(Astro, 'Не получилось прочитать форму');
   }
-  // скрытое поле _action - действие формы по умолчанию; кнопка с name="_action" стоит в форме позже и перекрывает его
+  // скрытое поле _action - действие формы по умолчанию; кнопка с name="_action" стоит в форме позже и перекрывает его.
+  // Если кнопка снаружи формы (form="…", например в шапке), она в данных оказывается раньше скрытого поля,
+  // поэтому у такой формы действие по умолчанию лежит в _default и используется, только если кнопки нет.
   // «send:telegram» = действие send с аргументом telegram
-  const [a, arg = ''] = String(f.getAll('_action').pop() ?? '').split(':');
+  const [a, arg = ''] = String(f.getAll('_action').pop() ?? f.get('_default') ?? '').split(':');
   const fn = actions[a];
   if (!fn) return fail(Astro, `Неизвестное действие: ${a || 'пусто'}`);
   try {

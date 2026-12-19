@@ -308,7 +308,7 @@ const title = view === 'edit' ? (post.status === 'draft' ? 'Новый пост'
   }
 
   <form method="post" enctype="multipart/form-data" id="post" data-post={postJson} class:list={['pe', `pe--${view}`]}>
-    <input type="hidden" name="_action" value="save" />
+    <input type="hidden" name="_default" value="save" />
 
     {/* ================= РЕДАКТОР ================= */}
     {
