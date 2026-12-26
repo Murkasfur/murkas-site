@@ -1,4 +1,6 @@
 ---
+// Шапка: логотип, настройки и одна кнопка «Меню». Разделы - крупные цветные плитки
+// на весь экран (макет Figma «Меню · другие подходы», вариант 3).
 import Icon from './Icon.astro';
 import { useTranslations, localizePath, type Lang, type UiKey } from '../i18n/ui';
 import { type PageKey } from '../data/site';
@@ -10,51 +12,58 @@ interface Props {
 }
 const { lang, active } = Astro.props;
 const t = useTranslations(lang);
-const pages = orderedPages(Astro.locals.settings ?? defaultSettings());
-// Иконки пунктов в меню-шторке на телефоне
-const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette', portfolio: 'work' } as const;
+
+// Главная - это логотип, фурсьюты открываются из «Персонажей», портфолио - в подвале.
+// Большая плитка - всегда «Персонажи» (как в макете), остальные идут в порядке из админки
+const icons = { characters: 'person', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette' } as const;
+type TileKey = keyof typeof icons;
+const tiles = orderedPages(Astro.locals.settings ?? defaultSettings()).filter((p) => p.key in icons)
+  .sort((a, b) => Number(b.key === 'characters') - Number(a.key === 'characters')) as { key: TileKey; path: string }[];
+const current = active === 'fursuits' ? 'characters' : active;
 ---
 
 <header class="container topbar-wrap">
-  <nav class="topbar" aria-label={t('nav.menu')}>
-    <button type="button" class="icon-btn menu-toggle menu-toggle--lead" aria-controls="site-menu" aria-expanded="false" aria-label={t('nav.menu')}>
-      <Icon name="menu" />
-    </button>
+  <div class="topbar">
     <a href={localizePath('/', lang)} class="brand md-title-large">Murkas</a>
-
-    <ul class="menu" id="site-menu">
-      <li class="menu__handle" aria-hidden="true"></li>
-      {
-        pages.map((p) => (
-          <li>
-            <a
-              href={localizePath(p.path, lang)}
-              class:list={['menu__item md-label-large', { 'is-active': p.key === active }]}
-              aria-current={p.key === active ? 'page' : undefined}
-            >
-              {p.key === active && <span class="menu__pill" aria-hidden="true" />}
-              <Icon name={icons[p.key]} class="menu__icon" />
-              {t(`nav.${p.key}` as UiKey)}
-            </a>
-          </li>
-        ))
-      }
-    </ul>
-
     <div class="actions">
-      <button type="button" class="icon-btn menu-toggle menu-toggle--tail" aria-controls="site-menu" aria-expanded="false" aria-label={t('nav.menu')}>
-        <Icon name="menu" />
-      </button>
       <button type="button" class="icon-btn" data-open-settings aria-label={t('nav.settings')}>
         <Icon name="settings" />
       </button>
+      <button type="button" class="menu-btn md-label-large" data-menu-open aria-controls="site-menu" aria-expanded="false">
+        <Icon name="grid_view" size={20} /> {t('nav.menu')}
+      </button>
     </div>
-  </nav>
-  <div class="menu-scrim" data-menu-scrim hidden></div>
+  </div>
+
+  <div class="menu" id="site-menu" role="dialog" aria-modal="true" tabindex="-1" aria-label={t('nav.menu')} hidden>
+    <div class="container menu__inner">
+      <div class="menu__head">
+        <a href={localizePath('/', lang)} class="brand md-title-large">Murkas</a>
+        <button type="button" class="menu-btn menu-btn--close md-label-large" data-menu-close>
+          <Icon name="close" size={20} /> {t('nav.close')}
+        </button>
+      </div>
+      <nav aria-label={t('nav.menu')}>
+        <ul class="tiles">
+          {
+            tiles.map((p) => (
+              <li>
+                <a href={localizePath(p.path, lang)} class={`tile tile--${p.key}`} aria-current={p.key === current ? 'page' : undefined}>
+                  <Icon name={icons[p.key]} size={40} />
+                  <span class="tile__name">{t(`nav.${p.key}` as UiKey)}</span>
+                  <span class="tile__hint md-body-large">{t(`menu.${p.key}` as UiKey)}</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+    </div>
+  </div>
 </header>
 
 <script>
-  // Клик по уже открытой странице (пункт меню или логотип на главной) не перезагружает её,
+  // Клик по уже открытой странице (плитка меню или логотип на главной) не перезагружает её,
   // а просто плавно поднимает наверх
   document.addEventListener('click', (e) => {
     const a = (e.target as Element).closest<HTMLAnchorElement>('a[href]');
@@ -65,142 +74,141 @@ const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'ar
     window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   });
 
-  const toggles = document.querySelectorAll<HTMLButtonElement>('.menu-toggle');
-  const menu = document.getElementById('site-menu');
-  const scrim = document.querySelector<HTMLElement>('[data-menu-scrim]');
+  const menu = document.getElementById('site-menu')!;
+  const opener = document.querySelector<HTMLButtonElement>('[data-menu-open]')!;
+  const closer = menu.querySelector<HTMLButtonElement>('[data-menu-close]')!;
   const setOpen = (open: boolean) => {
-    toggles.forEach((b) => b.setAttribute('aria-expanded', String(open)));
-    menu?.classList.toggle('is-open', open);
-    if (scrim) scrim.hidden = !open;
-    document.documentElement.classList.toggle('menu-open', open && matchMedia('(max-width: 600px)').matches);
+    if (menu.hidden !== open) return;
+    // крестик встаёт ровно туда, где была кнопка «Меню», и после прокрутки тоже
+    if (open) menu.style.setProperty('--head-top', `${document.querySelector('.topbar')!.getBoundingClientRect().top}px`);
+    menu.hidden = !open;
+    opener.setAttribute('aria-expanded', String(open));
+    document.documentElement.classList.toggle('menu-open', open);
+    // Пока меню открыто, Tab не уходит на страницу под ним
+    document.querySelectorAll<HTMLElement>('.shell > main, .shell > footer, .topbar').forEach((el) => (el.inert = open));
+    (open ? menu : opener).focus({ preventScroll: true });
   };
-  toggles.forEach((b) => b.addEventListener('click', () => setOpen(b.getAttribute('aria-expanded') !== 'true')));
-  scrim?.addEventListener('click', () => setOpen(false));
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && menu?.classList.contains('is-open') && setOpen(false));
-  menu?.addEventListener('click', (e) => (e.target as Element).closest('a') && setOpen(false));
-  // Свайп шторки вниз закрывает её
-  let y0: number | null = null;
-  menu?.addEventListener('touchstart', (e) => (y0 = e.touches[0].clientY), { passive: true });
-  menu?.addEventListener('touchmove', (e) => {
-    if (y0 !== null && menu) menu.style.translate = `0 ${Math.max(0, e.touches[0].clientY - y0)}px`;
-  }, { passive: true });
-  menu?.addEventListener('touchend', (e) => {
-    if (y0 === null || !menu) return;
-    const dy = e.changedTouches[0].clientY - y0;
-    menu.style.translate = '';
-    y0 = null;
-    if (dy > 80) setOpen(false);
+  opener.addEventListener('click', () => setOpen(true));
+  closer.addEventListener('click', () => setOpen(false));
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && setOpen(false));
+  // Ссылка на другую страницу: меню не закрываем, иначе перед переходом мелькнёт старая страница.
+  // Закрываем только если это та же страница (её прокрутит наверх обработчик выше)
+  menu.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('a[href]');
+    if (a && new URL(a.href).pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '')) setOpen(false);
   });
+  // Возврат кнопкой «Назад» не должен показывать открытое меню
+  window.addEventListener('pageshow', (e) => e.persisted && setOpen(false));
 </script>
 
 <style>
   /* Панель всегда на экране: при прокрутке прилипает к верху (высота - --topbar-h в ui.css) */
   .topbar-wrap { position: sticky; top: -32px; z-index: 30; padding-top: 40px; }
+  .topbar, .menu__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; }
   .topbar {
-    position: relative;
-    display: grid;
-    /* меню по центру, бренд и кнопки делят остаток: так все пункты помещаются */
-    grid-template-columns: minmax(90px, 1fr) auto minmax(90px, 1fr);
-    align-items: center;
-    min-height: 64px;
     padding: 8px 12px 8px 24px;
     border: 1px solid var(--md-outline-variant);
     border-radius: 20px;
     background: var(--md-surface-container-lowest);
     box-shadow: 0 6px 16px rgb(0 0 0 / 0.06);
   }
-  .brand { justify-self: start; text-decoration: none; color: var(--md-on-surface); }
+  /* шапка меню повторяет отступы панели: «Murkas» и кнопка не прыгают при открытии */
+  .menu__head { padding: 8px 12px 8px 24px; border: 1px solid transparent; }
+  .brand { text-decoration: none; color: var(--md-on-surface); }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .menu-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 24px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--md-inverse-surface);
+    color: var(--md-inverse-on-surface);
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .menu-btn:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
+
   .menu {
+    position: fixed;
+    inset: 0;
+    z-index: 960;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--md-surface);
+    animation: menu-in 0.2s var(--ease);
+  }
+  .menu[hidden] { display: none; }
+  .menu:focus { outline: none; }
+  .menu__inner {
     display: flex;
-    justify-content: center;
-    gap: 4px;
+    flex-direction: column;
+    gap: 24px;
+    min-height: 100%;
+    box-sizing: border-box;
+    padding-block: var(--head-top, 40px) 40px;
+  }
+  .menu nav { flex: 1; display: flex; }
+  .tiles {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    grid-template-rows: repeat(2, minmax(200px, 1fr));
+    gap: 24px;
+    max-height: 760px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .menu__item {
-    display: inline-flex;
-    align-items: center;
-    height: 40px;
-    padding: 0 16px;
-    border-radius: 999px;
-    color: var(--md-on-surface);
+  /* размер подписи и поля зависят от ширины самой плитки: «Персонажи» не должны из неё вылезать */
+  .tiles li { display: flex; min-width: 0; container-type: inline-size; }
+  .tiles li:first-child { grid-row: span 2; }
+  .tile {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    padding: clamp(16px, 10cqi, 32px);
+    border-radius: 32px;
     text-decoration: none;
-    transition: background-color 0.15s;
+    transition: border-radius 0.2s var(--ease), filter 0.15s;
   }
-  .menu__item:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
-  .menu__item:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
-  .menu__item { position: relative; isolation: isolate; }
-  .menu__item.is-active { color: var(--md-on-tertiary-container); }
-  .menu__item.is-active:hover { background: none; }
-  /* Пилюля активного пункта - отдельный слой, чтобы при переходе она «переезжала» */
-  .menu__pill {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background: var(--md-tertiary-container);
-    view-transition-name: nav-pill;
-  }
-  .actions { display: flex; justify-content: flex-end; gap: 4px; }
-  .menu-toggle, .menu__handle, .menu-scrim, .menu :global(.menu__icon) { display: none; }
+  .tile:hover { border-radius: 56px; filter: brightness(1.05); }
+  .tile:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 3px; }
+  .tile[aria-current='page'] { box-shadow: inset 0 0 0 4px currentColor; }
+  .tile__name { font-size: clamp(18px, 13cqi, 36px); font-weight: 700; line-height: 1.15; }
+  li:first-child .tile__name { font-size: clamp(32px, 13cqi, 56px); }
+  .tile--characters { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .tile--events { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+  .tile--photos { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .tile--arts { background: var(--md-error-container); color: var(--md-on-error-container); }
+  .tile--posts { background: var(--md-surface-container-high); color: var(--md-on-surface); }
 
-  @media (max-width: 1199px) {
-    .topbar { grid-template-columns: 1fr auto; }
-    .menu-toggle { display: inline-grid; }
-    .menu {
-      display: none;
-      position: absolute;
-      top: calc(100% + 8px);
-      left: 0;
-      right: 0;
-      z-index: 20;
-      flex-direction: column;
-      padding: 8px;
-      border: 1px solid var(--md-outline-variant);
-      border-radius: 20px;
-      background: var(--md-surface-container-lowest);
-    }
-    .menu.is-open { display: flex; }
-    .menu__item { width: 100%; }
-    .menu-toggle--lead { display: none; }
-  }
+  :global(html.menu-open) { overflow: hidden; }
+  /* шапка - отдельный слой (view-transition), поднимаем её над страницей, пока открыто меню */
+  :global(html.menu-open) .topbar-wrap { z-index: 1000; }
+  /* при переходе по плитке открытое меню растворяется поверх новой страницы */
+  :global(html.menu-open) .menu { view-transition-name: menu; }
 
-  /* Телефон: шапка как M3 App bar, меню - шторка снизу (макет «Главная · Mobile · Меню») */
+  @media (max-width: 800px) {
+    .menu__inner { padding-block: var(--head-top, 8px) 24px; gap: 12px; }
+    .tiles { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(200px, 1.4fr) repeat(2, minmax(140px, 1fr)); gap: 12px; }
+    .tiles li:first-child { grid-row: auto; grid-column: span 2; }
+    .tile { gap: 4px; border-radius: 24px; }
+    .tile:hover { border-radius: 24px; }
+  }
   @media (max-width: 600px) {
-    /* на телефоне у шапки нет рамки, поэтому под ней нужна заливка */
+    /* на телефоне у шапки нет рамки, поэтому под ней заливка */
     .topbar-wrap { top: 0; padding-top: 8px; background: var(--md-surface); }
-    .topbar { grid-template-columns: auto 1fr auto; gap: 4px; min-height: 56px; padding: 4px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+    .topbar, .menu__head { min-height: 56px; }
+    .topbar { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+    .menu__head { padding: 0; border: 0; }
     .brand { font-size: 22px; }
-    .menu-toggle--lead { display: inline-grid; margin-left: -8px; }
-    .menu-toggle--tail { display: none; }
-    .menu {
-      position: fixed;
-      top: auto;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 960;
-      gap: 0;
-      max-height: 85dvh;
-      overflow: auto;
-      padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
-      border: 0;
-      border-radius: 28px 28px 0 0;
-      background: var(--md-surface-container-low);
-      animation: sheet-in 0.28s var(--ease);
-      transition: translate 0.2s;
-    }
-    .menu__handle { display: block; align-self: center; width: 32px; height: 4px; margin-bottom: 12px; border-radius: 2px; background: var(--md-on-surface-variant); opacity: 0.4; }
-    .menu__item { gap: 16px; height: 56px; padding: 0 16px; font-size: 16px; color: var(--md-on-surface-variant); }
-    .menu__item.is-active { color: var(--md-on-secondary-container); }
-    .menu__item.is-active .menu__pill { background: var(--md-secondary-container); }
-    .menu :global(.menu__icon) { display: block; flex: none; }
-    .menu-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 950; background: rgb(0 0 0 / 0.4); animation: fade-in 0.2s; }
-    :global(html.menu-open) { overflow: hidden; }
-    /* шапка - отдельный слой (view-transition), поднимаем её над страницей, пока открыта шторка */
-    :global(html.menu-open) .topbar-wrap { z-index: 1000; }
   }
-  @keyframes sheet-in { from { transform: translateY(100%); } }
-  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes menu-in { from { opacity: 0; } }
 </style>

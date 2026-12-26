@@ -98,8 +98,10 @@ const KINDS = ['gem', 'circle', 'heart', 'sunny'] as const;
   @media (max-width: 600px) { .garland { display: none; } }
   @media print { .backdrop, .garland { display: none; } }
 
-  /* Переход между страницами: фон не мигает, фигуры продолжают лететь */
+  /* Переход между страницами: на телефоне новый холст бывает ещё пустым в первый кадр,
+     поэтому старый снимок плавно сменяется новым, а не пропадает сразу. Положение фигур
+     считается от времени, так что они совпадают */
   :global(::view-transition-group(backdrop)) { animation: none; z-index: -1; }
-  :global(::view-transition-old(backdrop)) { display: none; }
-  :global(::view-transition-new(backdrop)) { animation: none; }
+  :global(::view-transition-old(backdrop)),
+  :global(::view-transition-new(backdrop)) { animation-duration: 400ms; }
 </style>
