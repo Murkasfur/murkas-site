@@ -1,0 +1,7 @@
+---
+import Guestbook from '../components/pages/Guestbook.astro';
+// без кэша: гость обновил страницу и сразу видит свою запись
+Astro.response.headers.set('Cache-Control', 'private, no-cache');
+---
+
+<Guestbook lang="en" />

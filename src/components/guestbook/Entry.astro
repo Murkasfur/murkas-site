@@ -1,0 +1,43 @@
+---
+// Одна запись гостевой книги. Без entry - пустая заготовка для скрипта (новая запись сразу после отправки).
+import Icon from '../Icon.astro';
+import { useTranslations, type Lang } from '../../i18n/ui';
+import type { GbEntry } from '../../lib/guestbook-core';
+
+interface Props { lang: Lang; entry?: GbEntry }
+const { lang, entry: e } = Astro.props;
+const t = useTranslations(lang);
+
+const TZ = 'America/Toronto';
+const when = (s: string) => {
+  const d = new Date(`${s.replace(' ', 'T')}Z`);
+  const min = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60e3));
+  if (min < 1) return t('gb.now');
+  const rel = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+  if (min < 60) return rel.format(-min, 'minute');
+  if (min < 1440) return rel.format(-Math.floor(min / 60), 'hour');
+  if (min < 2880) return rel.format(-1, 'day');
+  return d.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-CA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }).replace(/\s?г\.$/, '');
+};
+---
+
+<article class="gb-entry" id={e ? `g-${e.id}` : undefined} data-entry={e?.id ?? ''}>
+  <header class="gb-entry__head">
+    <span class="gb-ava" aria-hidden="true" data-e-icon>{e && <Icon name={e.icon} size={20} />}</span>
+    <span class="gb-entry__who">
+      <span class="md-title-small gb-entry__name" data-e-name>{e?.name}</span>
+      {e ? <time class="md-body-small gb-muted" datetime={`${e.created_at.replace(' ', 'T')}Z`}>{when(e.created_at)}</time> : <span class="md-body-small gb-muted">{t('gb.now')}</span>}
+    </span>
+  </header>
+  <p class="md-body-large gb-entry__text" data-e-text>{e?.text}</p>
+  {e?.reply && (
+    <div class="gb-reply">
+      <p class="gb-reply__head">
+        <span class="gb-ava gb-ava--me" aria-hidden="true"><Icon name="pets" size={16} /></span>
+        <span class="md-title-small">Murkas</span>
+        <span class="gb-chip md-label-medium">{t('gb.host')}</span>
+      </p>
+      <p class="md-body-medium gb-entry__text">{e.reply}</p>
+    </div>
+  )}
+</article>

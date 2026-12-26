@@ -1,0 +1,143 @@
+---
+// Гостевая книга /guestbook. Макет Figma «Гостевая книга (сайт)»: сверху форма, под ней записи как комментарии,
+// новые сверху. Запись видна сразу, Роме приходит уведомление в Telegram (бот), скрыть можно там же или в админке.
+import { env } from 'cloudflare:workers';
+import Page from '../Page.astro';
+import Icon from '../Icon.astro';
+import Entry from '../guestbook/Entry.astro';
+import { ui, useTranslations, localizePath, type Lang, type UiKey } from '../../i18n/ui';
+import { getGbConfig, listEntries } from '../../lib/guestbook';
+import { GB, GB_ICONS } from '../../lib/guestbook-core';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = useTranslations(lang);
+const page = Math.min(1000, Math.max(0, Math.floor(Number(Astro.url.searchParams.get('page')) || 0)));
+const [{ entries, more }, cfg] = await Promise.all([listEntries(page), getGbConfig()]);
+const base = localizePath('/guestbook', lang);
+const siteKey = (env as { TURNSTILE_SITE_KEY?: string }).TURNSTILE_SITE_KEY ?? '';
+const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsWith('gb.js.')).map((k) => [k.slice(6), t(k as UiKey)]));
+---
+
+<Page lang={lang} page="guestbook" title={`${t('gb.title')} · Murkas`} description={t('gb.subtitle')}>
+  <header class="gb-head">
+    <a class="gb-back md-label-large" href={localizePath('/', lang)}>← {t('nav.home')}</a>
+    <h1 class="md-display-small">{t('gb.title')}</h1>
+    <p class="md-body-large gb-muted">{t('gb.subtitle')}</p>
+  </header>
+
+  <div class="gb">
+    <div class="gb__main">
+      {cfg.open ? (
+        <form class="gb-card gb-form" novalidate data-gb-form data-lang={lang} data-sitekey={siteKey} data-strings={JSON.stringify(strings)}>
+          <h2 class="md-title-medium">{t('gb.write')}</h2>
+          <label class="gb-field">
+            <span class="md-body-small">{t('gb.name')}</span>
+            <input class="md-body-large" name="name" maxlength={GB.name} required autocomplete="nickname" placeholder={t('gb.namePh')} />
+          </label>
+          <label class="gb-field">
+            <span class="md-body-small">{t('gb.text')}</span>
+            <textarea class="md-body-large" name="text" rows="3" maxlength={GB.text} required placeholder={t('gb.textPh')}></textarea>
+          </label>
+          <fieldset class="gb-icons">
+            <legend class="md-body-small gb-muted">{t('gb.icon')}</legend>
+            {GB_ICONS.map((k, i) => (
+              <label class="gb-pick" title={t(`gb.icon.${k}` as UiKey)}>
+                <input type="radio" name="icon" value={k} checked={i === 0} aria-label={t(`gb.icon.${k}` as UiKey)} />
+                <Icon name={k} size={22} />
+              </label>
+            ))}
+          </fieldset>
+          <div data-turnstile></div>
+          <p class="gb-error md-body-medium" role="alert" data-error hidden></p>
+          <div class="gb-form__foot">
+            <span class="md-body-small gb-muted" data-left></span>
+            <button class="md-btn md-btn--filled" data-send>{t('gb.send')}</button>
+          </div>
+        </form>
+      ) : (
+        <p class="gb-card gb-muted md-body-large">{t('gb.closed')}</p>
+      )}
+
+      <div class="gb__list" data-gb-list>
+        {entries.map((e) => <Entry lang={lang} entry={e} />)}
+      </div>
+      {!entries.length && <p class="gb-empty gb-muted md-body-large" data-empty>{t('gb.empty')}</p>}
+      {more && <a class="md-btn md-btn--tonal gb-more" href={`${base}?page=${page + 1}`} data-gb-more>{t('common.loadMore')}</a>}
+    </div>
+
+    <aside class="gb-card gb__side">
+      <h2 class="md-title-medium">{t('gb.how')}</h2>
+      <ul class="md-body-medium gb-muted">
+        <li>{t('gb.how1')}</li>
+        <li>{t('gb.how2')}</li>
+        <li>{t('gb.how3')}</li>
+      </ul>
+    </aside>
+  </div>
+  <template data-gb-tpl><Entry lang={lang} /></template>
+</Page>
+
+<script>
+  import '../../scripts/guestbook';
+</script>
+
+<style is:global>
+  .gb-head { display: grid; gap: 8px; }
+  .gb-head h1, .gb-head p { margin: 0; }
+  .gb-back { width: fit-content; color: var(--md-on-surface-variant); text-decoration: none; }
+  .gb-back:hover { color: var(--md-primary); }
+  .gb-muted { color: var(--md-on-surface-variant); }
+  .gb { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
+  .gb__main, .gb__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gb__list:empty { display: none; }
+  .gb-card, .gb-entry { margin: 0; padding: 20px; border: 1px solid var(--md-outline-variant); border-radius: 24px; background: var(--md-surface-container-lowest); }
+  .gb__side { position: sticky; top: 24px; }
+  .gb-card h2 { margin: 0; }
+  .gb__side ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+
+  .gb-form { display: grid; gap: 16px; }
+  .gb-field { position: relative; display: block; }
+  .gb-field > span { position: absolute; top: -8px; left: 12px; padding: 0 4px; background: var(--md-surface-container-lowest); color: var(--md-on-surface-variant); }
+  .gb-field input, .gb-field textarea { display: block; box-sizing: border-box; width: 100%; min-height: 56px; padding: 16px; border: 1px solid var(--md-outline); border-radius: 4px; outline: 0; background: none; color: var(--md-on-surface); }
+  .gb-field textarea { min-height: 104px; resize: vertical; }
+  .gb-field ::placeholder { color: var(--md-on-surface-variant); opacity: 0.7; }
+  .gb-field :is(input, textarea):focus { padding: 15px; border: 2px solid var(--md-primary); }
+  .gb-field:focus-within > span { color: var(--md-primary); }
+  .gb-field.is-invalid :is(input, textarea) { border-color: var(--md-error); }
+  .gb-field.is-invalid > span { color: var(--md-error); }
+  .gb-icons { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+  .gb-icons legend { margin-bottom: 8px; padding: 0; }
+  .gb-pick { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); cursor: pointer; }
+  .gb-pick input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+  .gb-pick:hover { box-shadow: inset 0 0 0 1px var(--md-outline); }
+  .gb-pick:has(:checked) { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .gb-pick:has(:focus-visible) { outline: 3px solid var(--md-primary); outline-offset: 2px; }
+  .gb-form__foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .gb-form__foot .md-btn { flex: none; }
+  .gb-form [data-turnstile]:empty { display: none; }
+  .gb-error { margin: 0; color: var(--md-error); }
+  .gb-error[hidden] { display: none; }
+
+  .gb-entry { display: grid; gap: 12px; scroll-margin-top: 24px; }
+  .gb-entry:target { border-color: var(--md-primary); }
+  .gb-entry.is-new { animation: gb-in 0.4s var(--ease); }
+  @keyframes gb-in { from { opacity: 0; transform: translateY(-12px); } }
+  @media (prefers-reduced-motion: reduce) { .gb-entry.is-new { animation: none; } }
+  .gb-entry__head { display: flex; align-items: center; gap: 12px; }
+  .gb-entry__who { display: grid; gap: 2px; min-width: 0; }
+  .gb-entry__name, .gb-entry__text { overflow-wrap: anywhere; }
+  .gb-entry__text { margin: 0; white-space: pre-line; }
+  .gb-ava { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+  .gb-ava--me { width: 28px; height: 28px; background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .gb-reply { display: grid; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--md-surface-container-high); }
+  .gb-reply__head { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .gb-chip { padding: 2px 8px; border-radius: 8px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .gb-empty { margin: 0; padding: 24px; text-align: center; }
+  .gb-more { justify-self: center; }
+
+  @media (max-width: 1100px) {
+    .gb { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .gb__side { position: static; }
+  }
+</style>
