@@ -1,5 +1,5 @@
 // Всё интерактивное в портфолио: тема, Ctrl K, Inspect, копирование почты,
-// слайдер «Figma ↔ код», навыки, карусели, просмотр фото, поиск по работам.
+// карусели, просмотр фото, поиск по работам. Главная - в portfolio-home.ts.
 import { showSnackbar } from './snackbar';
 import { setInspect, inspecting, inspectEscape } from './inspect';
 import { enhanceSelect } from './select-menu';
@@ -210,15 +210,6 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-/* ---------------- Figma ↔ код ---------------- */
-$$('[data-compare]').forEach((c) => {
-  const range = $<HTMLInputElement>('[data-compare-range]', c);
-  range?.addEventListener('input', () => {
-    c.dataset.touched = '1';
-    c.style.setProperty('--x', `${range.value}%`);
-  });
-});
-
 /* ---------------- Меню-шторка (телефон и планшет) ---------------- */
 const menu = $<HTMLDialogElement>('[data-menu]');
 $$('[data-menu-open]').forEach((b) => b.addEventListener('click', () => openModal(menu, menu)));
@@ -241,97 +232,11 @@ if (menu) {
   });
 }
 
-/* ---------------- Work with me: Freelance / Hire me на телефоне ---------------- */
-$$('[data-withme]').forEach((sec) => {
-  const box = $('[data-wm-show]', sec);
-  $$<HTMLButtonElement>('[data-wm]', sec).forEach((b) =>
-    b.addEventListener('click', () => {
-      $$('[data-wm]', sec).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-      if (box) box.dataset.wmShow = b.dataset.wm!;
-    }),
-  );
-});
-
-/* ---------------- Design ↔ Code на телефоне: переключатель вместо ползунка ---------------- */
-$$<HTMLButtonElement>('[data-compare-set]').forEach((b) =>
-  b.addEventListener('click', () => {
-    const c = $('[data-compare]');
-    if (!c) return;
-    c.dataset.touched = '1';
-    c.classList.add('is-switch');
-    c.style.setProperty('--x', `${b.dataset.compareSet}%`);
-    $$('[data-compare-set]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-  }),
-);
-// На узком экране сразу показываем живую карточку
-if (matchMedia('(max-width: 600px)').matches) $('[data-compare]')?.style.setProperty('--x', '0%');
-
 /* ---------------- Окно «Все условия» ---------------- */
 const terms = $<HTMLDialogElement>('[data-terms]');
 $$('[data-terms-open]').forEach((b) => b.addEventListener('click', () => openModal(terms)));
 terms?.addEventListener('click', (e) => {
   if ((e.target as Element).closest('[data-close]')) closeModal(terms);
-});
-
-/* ---------------- Окна (учёба) ---------------- */
-const learning = $<HTMLDialogElement>('[data-learning]');
-$$('[data-learning-open]').forEach((b) => b.addEventListener('click', () => openModal(learning)));
-learning?.addEventListener('click', (e) => {
-  if ((e.target as Element).closest('[data-close]')) closeModal(learning);
-});
-$$<HTMLButtonElement>('[data-l-filter]').forEach((b) =>
-  b.addEventListener('click', () => {
-    $$('[data-l-filter]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-    const k = b.dataset.lFilter;
-    $$<HTMLElement>('[data-kind]', learning!).forEach((li) => (li.hidden = k !== 'all' && li.dataset.kind !== k));
-  }),
-);
-
-/* ---------------- Навыки ---------------- */
-const chips = $$<HTMLButtonElement>('[data-skill]');
-const strip = $$<HTMLElement>('.pf-strip__item');
-const note = $('[data-skill-note]');
-function closeSkills(except?: HTMLButtonElement) {
-  chips.forEach((c) => {
-    if (c === except) return;
-    c.setAttribute('aria-expanded', 'false');
-    const pop = document.getElementById(c.getAttribute('aria-controls')!);
-    if (pop) pop.hidden = true;
-  });
-}
-function markProjects(chip?: HTMLButtonElement) {
-  const used = chip?.dataset.used?.split(' ').filter(Boolean) ?? [];
-  const on = !!chip && used.length > 0;
-  strip.forEach((s) => s.classList.toggle('is-dim', on && !used.includes(s.dataset.slug!)));
-  if (note) {
-    note.hidden = !on;
-    const txt = $('[data-skill-note-text]', note);
-    if (txt && chip) txt.textContent = `${chip.dataset.skill}: ${strip.filter((s) => used.includes(s.dataset.slug!)).length} / ${strip.length}`;
-  }
-}
-chips.forEach((c) =>
-  c.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const open = c.getAttribute('aria-expanded') !== 'true';
-    closeSkills(c);
-    c.setAttribute('aria-expanded', String(open));
-    const pop = document.getElementById(c.getAttribute('aria-controls')!);
-    if (pop) {
-      pop.hidden = !open;
-      // Не даём окошку уехать за правый край
-      pop.classList.remove('is-right');
-      if (open && pop.getBoundingClientRect().right > innerWidth - 12) pop.classList.add('is-right');
-    }
-    markProjects(open ? c : undefined);
-  }),
-);
-document.addEventListener('click', (e) => {
-  if (!(e.target as Element).closest('.pf-pop')) closeSkills();
-});
-document.addEventListener('keydown', (e) => e.key === 'Escape' && closeSkills());
-$('[data-skill-reset]')?.addEventListener('click', () => {
-  closeSkills();
-  markProjects();
 });
 
 /* ---------------- Просмотр фото ---------------- */
@@ -425,43 +330,6 @@ document.addEventListener('click', (e) => {
   if (!host) return;
   openViewer(JSON.parse(host.dataset.gallery!), Number(b.dataset.openPhoto) || 0);
 });
-
-/* ---------------- Карусель на главной ---------------- */
-const car = $('[data-carousel]');
-if (car) {
-  const slides = $$('[data-slide]', car);
-  let cur = 0;
-  const go = (i: number) => {
-    const back = i < cur;
-    cur = (i + slides.length) % slides.length;
-    car.classList.toggle('is-back', back);
-    slides.forEach((s, j) => (s.hidden = j !== cur));
-    strip.forEach((s, j) => s.setAttribute('aria-selected', String(j === cur)));
-    $$('[data-dot]', car).forEach((d, j) => d.classList.toggle('on', j === cur));
-    const now = $('[data-c-now]', car);
-    if (now) now.textContent = String(cur + 1).padStart(2, '0');
-  };
-  $('[data-c-prev]', car)?.addEventListener('click', () => go(cur - 1));
-  $('[data-c-next]', car)?.addEventListener('click', () => go(cur + 1));
-  strip.forEach((s) => s.addEventListener('click', () => go(Number(s.dataset.go))));
-  car.addEventListener('keydown', (e) => {
-    if (typing(e) || (e.target as Element).closest('.pf-pop')) return;
-    if (e.key === 'ArrowLeft') go(cur - 1);
-    if (e.key === 'ArrowRight') go(cur + 1);
-  });
-  // Миниатюры внутри слайда меняют большое фото
-  slides.forEach((s) => {
-    const main = $<HTMLButtonElement>('[data-main]', s);
-    $$<HTMLButtonElement>('[data-thumb]', s).forEach((t) =>
-      t.addEventListener('click', () => {
-        $$('[data-thumb]', s).forEach((x) => x.classList.toggle('on', x === t));
-        const shot = t.querySelector('.pf-shot')!.cloneNode(true) as HTMLElement;
-        main?.querySelector('.pf-shot')?.replaceWith(shot);
-        if (main) main.dataset.openPhoto = t.dataset.thumb!;
-      }),
-    );
-  });
-}
 
 /* ---------------- Галерея на странице проекта ---------------- */
 const gal = $('[data-gal]');
@@ -624,9 +492,8 @@ if (all) {
 if (!reduce() && 'IntersectionObserver' in window) {
   // Что выезжает при прокрутке. Внутри одной группы - с небольшой задержкой друг за другом
   const groups = [
-    '.pf-hero__text > *', '.pf-compare', '.pf-about__text > *', '.pf-learn',
-    '.pf-section > .pf-h2', '.pf-section > .pf-sub', '.pf-skills__group', '.pf-work__head', '.pf-slides', '.pf-strip__item',
-    '.pf-step', '.pf-hire__head', '.pf-service', '.pf-prices__head', '.pf-pricelist li', '.pf-terms', '.pf-howcard', '.pf-freelance', '.pf-hirecard', '.pf-finder', '.pf-contact', '.pf-footer__cols > *',
+    '.pf-section > .pf-h2', '.pf-section > .pf-sub',
+    '.pf-step', '.pf-hire__head', '.pf-service', '.pf-prices__head', '.pf-pricelist li', '.pf-terms', '.pf-howcard', '.pf-finder', '.pf-contact', '.pf-footer__cols > *',
     '.pf-all > *:not(.pf-grid)', '.pf-card', '.pf-case__head > *', '.pf-gal', '.pf-block', '.pf-more__head', '.pf-results li', '.pf-proc li',
   ];
   const els = $$(groups.join(','));
@@ -647,53 +514,6 @@ if (!reduce() && 'IntersectionObserver' in window) {
     io.observe(el);
   });
 
-  // Числа «3 yrs / 10k+ / 4» досчитываются от нуля
-  const counters = $$('[data-count]');
-  const cio = new IntersectionObserver((entries) => {
-    for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      cio.unobserve(en.target);
-      const el = en.target as HTMLElement;
-      const m = el.dataset.count!.match(/^(\D*)(\d+)(.*)$/);
-      if (!m) continue;
-      const [, pre, num, post] = m;
-      const end = Number(num);
-      const t0 = performance.now();
-      const tick = (now: number) => {
-        const k = Math.min(1, (now - t0) / 1100);
-        const e = 1 - Math.pow(1 - k, 3);
-        el.textContent = `${pre}${Math.round(end * e)}${post}`;
-        if (k < 1) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    }
-  });
-  counters.forEach((c) => cio.observe(c));
-
-  // Слайдер «Figma ↔ код» сам один раз показывает, что его можно тянуть
-  $$('[data-compare]').forEach((c) => {
-    if (matchMedia('(max-width: 600px)').matches) return;
-    const range = $<HTMLInputElement>('[data-compare-range]', c);
-    const sio = new IntersectionObserver((entries) => {
-      if (!entries[0].isIntersecting) return;
-      sio.disconnect();
-      const pts = [50, 24, 76, 50];
-      const t0 = performance.now() + 700;
-      const step = (now: number) => {
-        if (c.dataset.touched) return;
-        const k = Math.max(0, Math.min(1, (now - t0) / 2600));
-        const seg = Math.min(pts.length - 2, Math.floor(k * (pts.length - 1)));
-        const local = k * (pts.length - 1) - seg;
-        const ease = local < 0.5 ? 2 * local * local : 1 - Math.pow(-2 * local + 2, 2) / 2;
-        const v = pts[seg] + (pts[seg + 1] - pts[seg]) * ease;
-        c.style.setProperty('--x', `${v}%`);
-        if (range) range.value = String(Math.round(v));
-        if (k < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    }, { threshold: 0.6 });
-    sio.observe(c);
-  });
 }
 
 /* ---------------- Подборщик услуги ---------------- */

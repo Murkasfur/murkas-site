@@ -18,8 +18,10 @@ interface Props {
   /** главная портфолио: якоря в шапке без перехода */
   home?: boolean;
   noindex?: boolean;
+  /** страница со своей шапкой и подвалом (главная) */
+  bare?: boolean;
 }
-const { lang, title, description, home = false, noindex = false } = Astro.props;
+const { lang, title, description, home = false, noindex = false, bare = false } = Astro.props;
 const t = ui[lang];
 const base = Astro.locals.pfBase ?? '/portfolio';
 const pf = await getPortfolio();
@@ -79,6 +81,7 @@ const themes = ['watermelon', 'light'] as const;
     <link rel="alternate" hreflang="ru" href={canonRu} />
     <link rel="alternate" hreflang="x-default" href={canonEn} />
     <title>{title}</title>
+    <slot name="head" />
     <script is:inline>
       (function () {
         var t = 'watermelon';
@@ -103,7 +106,7 @@ const themes = ['watermelon', 'light'] as const;
       ) : (
         <>
           <a class="pf-skip" href="#main">Skip to content</a>
-          <header class="pf-nav" data-nav>
+          {!bare && (<header class="pf-nav" data-nav>
             <div class="pf-wrap pf-nav__in">
               <button type="button" class="pf-menu-btn" data-menu-open aria-label={t.menu} aria-haspopup="dialog">
                 <Icon name="menu" />
@@ -139,13 +142,13 @@ const themes = ['watermelon', 'light'] as const;
                 </a>
               </div>
             </div>
-          </header>
+          </header>)}
 
-          <main id="main" class="pf-wrap pf-main">
+          <main id="main" class:list={!bare && ['pf-wrap', 'pf-main']}>
             <slot />
           </main>
 
-          <footer class="pf-wrap pf-footer">
+          {!bare && (<footer class="pf-wrap pf-footer">
             <div class="pf-footer__cols">
               <div class="pf-footer__brand">
                 <p class="pf-footer__name">{profile.name}</p>
@@ -164,7 +167,6 @@ const themes = ['watermelon', 'light'] as const;
                 {nav.map((n) => (
                   <a href={n.href}>{n.label}</a>
                 ))}
-                <a href={anchor('skills')}>{t.skills}</a>
               </div>
               <div class="pf-footer__col">
                 <p class="pf-footer__h">{t.contact}</p>
@@ -231,7 +233,7 @@ const themes = ['watermelon', 'light'] as const;
                 </a>
               </span>
             </div>
-          </footer>
+          </footer>)}
 
           <dialog class="pf-dialog pf-sheet" data-menu aria-label={t.menu} tabindex="-1">
             <span class="pf-sheet__handle" aria-hidden="true"></span>
@@ -277,7 +279,7 @@ const themes = ['watermelon', 'light'] as const;
                 <span class="muted">→</span>
               </a>
               <p class="pf-cmd__group">{t.cmdSections}</p>
-              {[...nav, { id: 'skills', label: t.skills, href: anchor('skills') }, { id: 'hire', label: t.hireMe, href: anchor('hire') }].map((n) => (
+              {[...nav, { id: 'hire', label: t.hireMe, href: anchor('contact') }].map((n) => (
                 <a class="pf-cmd__item" href={n.href} data-cmd-item data-key={`${n.id} ${n.label}`}>
                   <span>{n.label}</span>
                   <span class="muted">#</span>
