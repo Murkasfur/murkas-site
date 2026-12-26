@@ -1,31 +1,37 @@
 ---
 import Icon from './Icon.astro';
 import { useTranslations, type Lang } from '../i18n/ui';
-import { socials } from '../data/site';
+import { getSocials } from '../lib/socials';
+import { MAX_HOME } from '../lib/socials-core';
 
 const { lang } = Astro.props as { lang: Lang };
 const t = useTranslations(lang);
+const socials = await getSocials();
+const tiles = socials.filter((s) => s.place === 'home').slice(0, MAX_HOME);
+// «Все ссылки» занимает остаток последнего ряда, чтобы в сетке не было дырки
+const cols = tiles.length > 5 ? 4 : 3;
+const span = cols - (tiles.length % cols);
 ---
 
 <section class="card card--outlined socials">
   <h2 class="md-title-small card__title">{t('home.socials')}</h2>
-  <div class="grid">
+  <div class:list={['grid', { 'grid--4': cols === 4 }]}>
     {
-      socials.map((s) =>
+      tiles.map((s) =>
         s.copy ? (
           <button type="button" class="tile" data-copy={s.copy} aria-label={`${s.label}: ${s.copy} - ${t('home.copyNick')}`}>
-            <Icon name={s.key} />
+            <Icon name={s.icon} />
             <span class="md-label-medium">{s.label}</span>
           </button>
         ) : (
           <a class="tile" href={s.href} target="_blank" rel="noopener me">
-            <Icon name={s.key} />
+            <Icon name={s.icon} />
             <span class="md-label-medium">{s.label}</span>
           </a>
         ),
       )
     }
-    <button type="button" class="tile" data-open-links>
+    <button type="button" class="tile" data-open-links style={`grid-column: span ${span}`}>
       <Icon name="more_horiz" />
       <span class="md-label-medium">{t('home.allLinks')}</span>
     </button>
@@ -46,7 +52,7 @@ const t = useTranslations(lang);
           <li>
             {s.copy ? (
               <button type="button" class="link-row" data-copy={s.copy}>
-                <span class="link-row__icon"><Icon name={s.key} size={20} /></span>
+                <span class="link-row__icon"><Icon name={s.icon} size={20} /></span>
                 <span class="link-row__text">
                   <span class="md-title-small">{s.label}</span>
                   <span class="md-body-small muted">{s.handle} · {t('home.copyNick')}</span>
@@ -55,7 +61,7 @@ const t = useTranslations(lang);
               </button>
             ) : (
               <a href={s.href} target="_blank" rel="noopener me" class="link-row">
-                <span class="link-row__icon"><Icon name={s.key} size={20} /></span>
+                <span class="link-row__icon"><Icon name={s.icon} size={20} /></span>
                 <span class="link-row__text">
                   <span class="md-title-small">{s.label}</span>
                   <span class="md-body-small muted">{s.handle}</span>
@@ -100,7 +106,10 @@ const t = useTranslations(lang);
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
   }
+  .grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tile {
+    min-width: 0;
+    padding: 6px 2px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -115,6 +124,7 @@ const t = useTranslations(lang);
     cursor: pointer;
     transition: background-color 0.15s, color 0.15s;
   }
+  .tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: center; }
   .tile:hover { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
   .tile:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
   .links { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }

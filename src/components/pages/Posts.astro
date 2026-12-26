@@ -11,7 +11,7 @@ import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
 import { listPosts, getPublicPost, type PublicPost, type FeedFilter } from '../../lib/posts';
 import { getAuthor, listAuthors, murkasPosts, type Author } from '../../lib/authors';
 import { loadConfig } from '../../lib/admin/studio';
-import { socials } from '../../data/site';
+import { getSocials } from '../../lib/socials';
 
 interface Props { lang: Lang; id?: string; author?: string }
 const { lang, id, author: authorId } = Astro.props;
@@ -64,7 +64,8 @@ const authorInfo = author ? friends.find((a) => a.id === author!.id) : undefined
 
 // «Где меня читать»: канал из настроек Студии и соцсети сайта
 const chan = cfg.tgChannel.trim().replace(/^@/, '').replace(/^https?:\/\/t\.me\//, '').split('/')[0];
-const sv = (k: string) => socials.find((x) => x.key === k)?.href;
+const socials = author ? [] : await getSocials();
+const sv = (k: string) => socials.find((x) => x.icon === k)?.href;
 const where = author ? [] : [
   chan && !/^-?\d+$/.test(chan) ? { icon: 'telegram', name: t('posts.channel'), href: `https://t.me/${chan}` } : null,
   sv('tiktok') ? { icon: 'tiktok', name: 'TikTok', href: sv('tiktok')! } : null,

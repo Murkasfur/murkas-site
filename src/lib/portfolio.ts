@@ -5,6 +5,7 @@
 // из KV/D1 и смешать со списком из файла - страницы менять не придётся.
 import * as data from '../data/portfolio';
 import { getLive, handleOf } from './portfolio-live';
+import { getSocials } from './socials';
 import type { L, Project, Role } from '../data/portfolio';
 
 export type Lang = 'en' | 'ru';
@@ -24,7 +25,9 @@ export type Portfolio = {
 
 export async function getPortfolio(): Promise<Portfolio> {
   // живые поля из админки поверх данных из файла
-  const live = await getLive();
+  const [live, socials] = await Promise.all([getLive(), getSocials()]);
+  // GitHub один на весь сайт: меняется в /admin/socials
+  const gh = socials.find((x) => x.icon === 'github' && x.href);
   const hidden = new Set(live.hidden ?? []);
   const projects = data.projects.filter((p) => !hidden.has(p.slug)).sort((a, b) => b.sort.localeCompare(a.sort));
   const rate = { ...data.profile.rate, from: live.rateFrom ?? data.profile.rate.from, to: live.rateTo ?? data.profile.rate.to };
@@ -36,6 +39,7 @@ export async function getPortfolio(): Promise<Portfolio> {
     cv: live.cv === undefined ? data.profile.cv : live.cv,
     linkedin: link(live.linkedin, data.profile.linkedin),
     upwork: link(live.upwork, data.profile.upwork as typeof data.profile.linkedin),
+    github: gh ? { href: gh.href!, handle: gh.handle } : data.profile.github,
     contra: link(live.contra, data.profile.contra),
   };
   const spots = live.launchSpots ?? data.pricing.launch.spots;
