@@ -11,6 +11,8 @@ import Cursor from './Cursor.astro';
 import Konami from './Konami.astro';
 import Hits from './Hits.astro';
 import Backdrop from './Backdrop.astro';
+import { currentSeason } from '../lib/backdrop';
+import '../styles/tokens-season.css';
 import { useTranslations, localizePath, type Lang } from '../i18n/ui';
 import { site, type PageKey } from '../data/site';
 
@@ -27,9 +29,11 @@ interface Props {
 
 const { lang, title, active = null, description, noindex = false, bare = false, immersive = false } = Astro.props;
 const t = useTranslations(lang);
+// Сезон перекрашивает весь сайт (tokens-season.css); Терминал М остаётся как есть
+const season = immersive ? null : (await currentSeason(Astro.url)).theme;
 ---
 
-<html lang={lang} class:list={[{ 'is-immersive': immersive }]}>
+<html lang={lang} data-season={season} class:list={[{ 'is-immersive': immersive }]}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

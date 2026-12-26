@@ -2,6 +2,7 @@
 // Шапка: логотип, три главных раздела, настройки и кнопка «Меню» (макет Figma «Меню · главное сверху»).
 // Под кнопкой - все разделы крупными цветными плитками на весь экран.
 import Icon from './Icon.astro';
+import SeasonBadge from './SeasonBadge.astro';
 import { useTranslations, localizePath, type Lang, type UiKey } from '../i18n/ui';
 import { type PageKey } from '../data/site';
 import { defaultSettings, orderedPages } from '../lib/settings-core';
@@ -26,7 +27,7 @@ const main = tiles.filter((p) => ['posts', 'characters', 'events'].includes(p.ke
 
 <header class="container topbar-wrap">
   <div class="topbar">
-    <a href={localizePath('/', lang)} class="brand md-title-large">Murkas</a>
+    <a href={localizePath('/', lang)} class="brand md-title-large">Murkas<SeasonBadge /></a>
     <nav class="main-links" aria-label={t('nav.main')}>
       {
         main.map((p) => (
@@ -50,7 +51,7 @@ const main = tiles.filter((p) => ['posts', 'characters', 'events'].includes(p.ke
   <div class="menu" id="site-menu" role="dialog" aria-modal="true" tabindex="-1" aria-label={t('nav.menu')} hidden>
     <div class="container menu__inner">
       <div class="menu__head">
-        <a href={localizePath('/', lang)} class="brand md-title-large">Murkas</a>
+        <a href={localizePath('/', lang)} class="brand md-title-large">Murkas<SeasonBadge /></a>
         <button type="button" class="menu-btn menu-btn--close md-label-large" data-menu-close>
           <Icon name="close" size={20} /> {t('nav.close')}
         </button>
@@ -126,7 +127,7 @@ const main = tiles.filter((p) => ['posts', 'characters', 'events'].includes(p.ke
   }
   /* шапка меню повторяет отступы панели: «Murkas» и кнопка не прыгают при открытии */
   .menu__head { padding: 8px 12px 8px 24px; border: 1px solid transparent; }
-  .brand { text-decoration: none; color: var(--md-on-surface); }
+  .brand { position: relative; justify-self: start; text-decoration: none; color: var(--md-on-surface); }
   /* разделы по центру, «Murkas» и кнопки делят остаток поровну */
   .topbar { display: grid; grid-template-columns: 1fr auto 1fr; }
   .topbar .actions { justify-self: end; }
