@@ -15,14 +15,14 @@ export const getGift = (id: string) => env.DB.prepare(`SELECT ${FIELDS} FROM gif
 
 export async function giftStates(): Promise<Record<string, GiftState>> {
   const { results } = await env.DB.prepare(
-    `SELECT gift_id, max(kind = 'full') AS taken, coalesce(sum(amount), 0) AS sum, count(*) AS n FROM gift_claims GROUP BY gift_id`,
-  ).all<{ gift_id: string; taken: number; sum: number; n: number }>();
-  return Object.fromEntries(results.map((r) => [r.gift_id, r.taken ? { t: 1 as const } : { s: r.sum, n: r.n }]));
+    `SELECT gift_id, max(kind = 'full') AS taken, coalesce(sum(amount), 0) AS sum, count(*) AS n, count(contact) AS org FROM gift_claims GROUP BY gift_id`,
+  ).all<{ gift_id: string; taken: number; sum: number; n: number; org: number }>();
+  return Object.fromEntries(results.map((r) => [r.gift_id, r.taken ? { t: 1 as const } : { s: r.sum, n: r.n, ...(r.org ? { o: 1 as const } : {}) }]));
 }
 
-export type ClaimRow = { id: string; gift_id: string; kind: 'full' | 'share'; name: string | null; amount: number | null; created_at: string };
+export type ClaimRow = { id: string; gift_id: string; kind: 'full' | 'share'; name: string | null; amount: number | null; contact: string | null; created_at: string };
 export const listClaims = async () =>
-  (await env.DB.prepare(`SELECT id, gift_id, kind, name, amount, created_at FROM gift_claims ORDER BY created_at`).all<ClaimRow>()).results;
+  (await env.DB.prepare(`SELECT id, gift_id, kind, name, amount, contact, created_at FROM gift_claims ORDER BY created_at`).all<ClaimRow>()).results;
 
 async function sha(s: string) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -32,7 +32,7 @@ async function sha(s: string) {
 export type ClaimError = 'not_found' | 'taken' | 'bad_amount' | 'too_much' | 'limit';
 
 /** Занять подарок или пообещать часть суммы. Все проверки в самом INSERT, чтобы двое не заняли одно и то же */
-export async function claim(id: string, name: string | null, amount: number | null, ip: string): Promise<{ token: string } | { error: ClaimError }> {
+export async function claim(id: string, name: string | null, amount: number | null, ip: string, contact: string | null = null): Promise<{ token: string } | { error: ClaimError }> {
   const g = await getGift(id);
   if (!g || g.status !== 'live') return { error: 'not_found' };
   const today = await env.DB.prepare(`SELECT count(*) AS n FROM gift_claims WHERE ip_hash = ? AND created_at > datetime('now', '-1 day')`).bind(ip).first<number>('n');
@@ -43,11 +43,12 @@ export async function claim(id: string, name: string | null, amount: number | nu
   if (g.shared && g.price) {
     if (!amount) return { error: 'bad_amount' };
     const r = await env.DB.prepare(
-      `INSERT INTO gift_claims (id, gift_id, kind, name, token_hash, ip_hash, amount)
-       SELECT ?1, ?2, 'share', ?3, ?4, ?5, ?6
+      `INSERT INTO gift_claims (id, gift_id, kind, name, token_hash, ip_hash, amount, contact)
+       SELECT ?1, ?2, 'share', ?3, ?4, ?5, ?6,
+         CASE WHEN EXISTS (SELECT 1 FROM gift_claims WHERE gift_id = ?2 AND contact IS NOT NULL) THEN NULL ELSE ?8 END
        WHERE NOT EXISTS (SELECT 1 FROM gift_claims WHERE gift_id = ?2 AND kind = 'full')
          AND (SELECT coalesce(sum(amount), 0) FROM gift_claims WHERE gift_id = ?2) + ?6 <= ?7`,
-    ).bind(...row, amount, g.price).run();
+    ).bind(...row, amount, g.price, contact).run();
     return r.meta.changes ? { token } : { error: 'too_much' };
   }
   const r = await env.DB.prepare(
@@ -60,3 +61,28 @@ export async function claim(id: string, name: string | null, amount: number | nu
 /** Передумал: возвращает id подарка или null, если такой брони уже нет */
 export const cancelClaim = async (token: string) =>
   env.DB.prepare(`DELETE FROM gift_claims WHERE token_hash = ? RETURNING gift_id`).bind(await sha(token)).first<string>('gift_id');
+
+/** Кто уже скинулся, берётся купить. Организатор у подарка один */
+export async function volunteer(token: string, contact: string): Promise<{ id: string } | { error: 'not_found' | 'has_organizer' }> {
+  const hash = await sha(token);
+  const id = await env.DB.prepare(
+    `UPDATE gift_claims SET contact = ?1 WHERE token_hash = ?2 AND kind = 'share'
+       AND NOT EXISTS (SELECT 1 FROM gift_claims o WHERE o.gift_id = gift_claims.gift_id AND o.contact IS NOT NULL)
+     RETURNING gift_id`,
+  ).bind(contact, hash).first<string>('gift_id');
+  if (id) return { id };
+  const mine = await env.DB.prepare(`SELECT 1 FROM gift_claims WHERE token_hash = ? AND kind = 'share'`).bind(hash).first();
+  return { error: mine ? 'has_organizer' : 'not_found' };
+}
+
+/** Контакты организаторов тех складчин, где у спрашивающего есть свой взнос */
+export async function organizers(tokens: string[]): Promise<Record<string, { contact: string; me: boolean }>> {
+  if (!tokens.length) return {};
+  const hashes = await Promise.all(tokens.map(sha));
+  const marks = hashes.map(() => '?').join(', ');
+  const { results } = await env.DB.prepare(
+    `SELECT gift_id, contact, token_hash FROM gift_claims WHERE contact IS NOT NULL
+       AND gift_id IN (SELECT gift_id FROM gift_claims WHERE token_hash IN (${marks}))`,
+  ).bind(...hashes).all<{ gift_id: string; contact: string; token_hash: string }>();
+  return Object.fromEntries(results.map((r) => [r.gift_id, { contact: r.contact, me: hashes.includes(r.token_hash) }]));
+}

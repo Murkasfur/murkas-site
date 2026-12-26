@@ -261,6 +261,7 @@ export async function translate(cfg: StudioConfig, p: PostRow, note?: string | n
 
 /** Перевести короткие подписи (вишлист) на английский, порядок строк сохраняется */
 export async function translateLabels(cfg: StudioConfig, labels: string[]): Promise<string[]> {
+  if (DRY()) return labels.map((l) => (l ? `[DRY] ${l}` : ''));
   const sys = [
     'Переведи подписи к вещам из вишлиста на английский: коротко и естественно. Бренды и модели не переводи. То, что уже на английском, оставь как есть.',
     'На входе JSON-массив строк. Ответ строго JSON: {"items": ["..."]}, столько же строк в том же порядке.',

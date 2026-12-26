@@ -7,8 +7,15 @@ export type GiftRow = {
   want: number; shared: number; status: GiftStatus; done_by: string | null; position: number;
 };
 
-/** Сколько уже занято: t - взяли целиком, s - сумма в центах, n - сколько человек скинулось */
-export type GiftState = { t?: 1; s?: number; n?: number };
+/** Сколько уже занято: t - взяли целиком, s - сумма в центах, n - сколько человек скинулось,
+ *  o - кто-то уже взялся собрать деньги и купить (сам контакт здесь не отдаётся) */
+export type GiftState = { t?: 1; s?: number; n?: number; o?: 1 };
+
+/** «@lis», «t.me/lis», «https://t.me/lis» -> «lis» */
+export function parseTelegram(v: string | null | undefined): string | null {
+  const s = (v ?? '').trim().replace(/^(https?:\/\/)?(t|telegram)\.me\//i, '').replace(/^@/, '').replace(/\/$/, '');
+  return /^[a-z]\w{3,31}$/i.test(s) ? s : null;
+}
 
 export const CATEGORIES = {
   fursuit: { ru: 'Фурсьют', en: 'Fursuit' },

@@ -6,13 +6,13 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 import Icon from '../../components/Icon.astro';
 import { handlePost, str, file, putImage, dropImage, oneOf, fmtDateTime } from '../../lib/admin/kit';
 import { fetchMeta } from '../../lib/admin/gift-meta';
+import { addGifts, giftLines, MAX_LINES } from '../../lib/admin/gift-add';
 import { loadConfig, secrets, translateLabels } from '../../lib/admin/studio';
 import { getGift, listGifts, listClaims, OWNER_COOKIE } from '../../lib/gifts';
 import { CATEGORIES, STATUSES, isCategory, cleanLink, parsePrice, money, shopName, type GiftRow, type GiftStatus } from '../../lib/gifts-core';
 import { shortId } from '../../lib/media-core';
 
 export const prerender = false;
-const MAX_LINES = 20;
 
 // Этот браузер - хозяйский: на самой странице /gifts ему тоже не покажем, что занято
 Astro.cookies.set(OWNER_COOKIE, '1', { path: '/', httpOnly: true, secure: import.meta.env.PROD, sameSite: 'lax', maxAge: 60 * 60 * 24 * 365 });
@@ -46,30 +46,38 @@ async function save(f: FormData, id: string): Promise<{ id: string } | { error: 
   return { id: gid };
 }
 
+// Английские названия для всего, у чего их ещё нет: быстрое добавление, бот, новые правки.
+// Не получилось - не беда, вещь сохранена, переведём при следующем сохранении.
+async function translateMissing(): Promise<string> {
+  if (!secrets().deepseek) return '';
+  const { results } = await env.DB.prepare(`SELECT id, title, note FROM gifts WHERE coalesce(title_en, '') = '' ORDER BY created_at DESC LIMIT 40`).all<{ id: string; title: string; note: string | null }>();
+  if (!results.length) return '';
+  try {
+    const out = await translateLabels(await loadConfig(), results.flatMap((g) => [g.title, g.note ?? '']));
+    await env.DB.batch(results.map((g, i) =>
+      env.DB.prepare(`UPDATE gifts SET title_en = ?, note_en = coalesce(nullif(note_en, ''), ?) WHERE id = ?`).bind(out[i * 2].slice(0, 120), g.note ? out[i * 2 + 1].slice(0, 300) : null, g.id)));
+    return '';
+  } catch (e) {
+    console.error('gift translate failed', e);
+    return '. На английский пока не перевело';
+  }
+}
+
 const res = await handlePost(Astro, {
   // ссылки и просто слова, по одной вещи на строку
   async quick(f) {
-    const lines = [...new Set((str(f, 'lines', 8000) ?? '').split('\n').map((l) => l.trim()).filter(Boolean))];
+    const lines = giftLines(str(f, 'lines', 8000) ?? '');
     if (!lines.length) return { ok: false, text: 'Напиши хотя бы одну вещь' };
     if (lines.length > MAX_LINES) return { ok: false, text: `За раз не больше ${MAX_LINES} строк` };
     const status = f.get('live') === '1' ? 'live' : 'draft';
-    const items = await Promise.all(lines.map(async (l) => {
-      const url = /https?:\/\/\S+/.exec(l)?.[0];
-      const link = cleanLink(url);
-      if (!link) return { title: l.slice(0, 120), link: null, image: null, price: null };
-      const m = await fetchMeta(link);
-      const own = l.replace(url!, '').trim(); // «плед https://…»: своё название важнее
-      return { ...m, title: (own || m.title).slice(0, 120), link };
-    }));
-    const pos = await nextPos();
-    await env.DB.batch(items.map((g, i) =>
-      env.DB.prepare(`INSERT INTO gifts (id, title, link, image, price, status, position) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(shortId(8), g.title, g.link, g.image, g.price, status, pos + i)));
+    const items = await addGifts(env.DB, lines, status);
     const poor = items.filter((g) => g.link && !g.image).length;
-    return `Добавило: ${items.length}${status === 'draft' ? ', пока в черновиках' : ''}${poor ? `. Без фото: ${poor}, магазин его не отдал` : ''}`;
+    const tr = await translateMissing();
+    return `Добавило: ${items.length}${status === 'draft' ? ', пока в черновиках' : ''}${poor ? `. Без фото: ${poor}, магазин его не отдал` : ''}${tr}`;
   },
   async save(f, id) {
     const r = await save(f, id);
-    return 'error' in r ? { ok: false, text: r.error } : 'Сохранило';
+    return 'error' in r ? { ok: false, text: r.error } : `Сохранило${await translateMissing()}`;
   },
   async translate(f, id) {
     const r = await save(f, id);
@@ -93,7 +101,7 @@ const res = await handlePost(Astro, {
   },
   async publish() {
     const r = await env.DB.prepare(`UPDATE gifts SET status = 'live' WHERE status = 'draft'`).run();
-    return `Теперь на странице: ${r.meta.changes}`;
+    return `Теперь на странице: ${r.meta.changes}${await translateMissing()}`;
   },
   async order(f) {
     const ids = String(f.get('order') ?? '').split(',').filter(Boolean);
@@ -143,7 +151,7 @@ const sub = (g: GiftRow) => [g.price && `≈ ${money(g.price)}`, shopName(g.link
                   const g = gifts.find((x) => x.id === c.gift_id);
                   return (
                     <div class="adm-row adm-row--lined">
-                      <span class="adm-row__main"><b>{c.name ?? 'Аноним'}</b><small>{g?.title}{c.amount ? ` • ${money(c.amount)}` : ''} • {fmtDateTime(c.created_at)}</small></span>
+                      <span class="adm-row__main"><b>{c.name ?? 'Аноним'}</b><small>{g?.title}{c.amount ? ` • ${money(c.amount)}` : ''}{c.contact ? ` • собирает @${c.contact}` : ''} • {fmtDateTime(c.created_at)}</small></span>
                       <button class="adm-iconbtn is-danger" name="_action" value={`unclaim:${c.id}`} title="Снять бронь" data-confirm="Снять эту бронь? Подарок снова станет свободным"><Icon name="close" size={18} /></button>
                     </div>
                   );

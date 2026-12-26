@@ -1,6 +1,6 @@
 // Вишлист подарков: фильтры, бронь «Я подарю», «Скинуться», отмена и рулетка.
 // Личные ключи броней лежат в localStorage: по ним этот браузер может передумать.
-import { money, parsePrice, type GiftState } from '../lib/gifts-core';
+import { money, parsePrice, parseTelegram, type GiftState } from '../lib/gifts-core';
 import { openDialog, closeDialog, bindDialog } from './dialog';
 import { showSnackbar } from './snackbar';
 
@@ -35,6 +35,7 @@ export function initGifts() {
   let states: Record<string, GiftState> = {};
   let owner = false;
   let ready = false;
+  let orgs: Record<string, { contact: string; me: boolean }> = {};
 
   const left = (g: Gift) => Math.max(0, (g.price ?? 0) - (states[g.id]?.s ?? 0));
   const taken = (g: Gift) => !!states[g.id]?.t || (g.group ? left(g) <= 0 : !!states[g.id]?.n);
@@ -54,6 +55,19 @@ export function initGifts() {
       btn.disabled = !ready || full;
       btn.textContent = full ? T.taken : g.group ? T.chip : T.give;
       c.querySelector<HTMLElement>('[data-undo]')!.hidden = owner || !isMine;
+      // кто покупает, видно только тем, кто скинулся сам
+      const org = c.querySelector<HTMLElement>('[data-org]');
+      if (org) {
+        org.hidden = owner || !isMine;
+        const o = orgs[g.id];
+        const text = org.querySelector<HTMLElement>('[data-org-text]')!;
+        text.textContent = !o ? T.nobody : o.me ? T.youBuy : `${T.buys}:`;
+        const a = org.querySelector<HTMLAnchorElement>('[data-org-link]')!;
+        a.hidden = !o;
+        if (o) { a.href = `https://t.me/${o.contact}`; a.textContent = `@${o.contact}`; }
+        org.querySelector<HTMLElement>('[data-org-trust]')!.hidden = !o || o.me;
+        org.querySelector<HTMLElement>('[data-volunteer]')!.hidden = !!o;
+      }
       const raise = c.querySelector<HTMLElement>('.gf-raise');
       if (raise) {
         raise.hidden = owner;
@@ -78,6 +92,9 @@ export function initGifts() {
         const my = mine();
         const keep = Object.fromEntries(Object.entries(my).filter(([id]) => !byId.has(id) || states[id]));
         if (Object.keys(keep).length !== Object.keys(my).length) setMine(keep);
+        const tokens = Object.entries(keep).filter(([id]) => byId.get(id)?.group).flatMap(([, t]) => t);
+        const o = tokens.length ? await post({ op: 'organizers', tokens }) : null;
+        orgs = o?.ok ? (o.organizers ?? {}) : {};
       }
     } catch {
       showSnackbar(T.eNet, { error: true });
@@ -85,7 +102,7 @@ export function initGifts() {
     render();
   }
 
-  async function post(body: unknown): Promise<{ ok: true; token?: string; id?: string } | { ok: false; error: string }> {
+  async function post(body: unknown): Promise<{ ok: true; token?: string; id?: string; organizers?: Record<string, { contact: string; me: boolean }> } | { ok: false; error: string }> {
     try {
       const r = await fetch('/api/gifts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
       return await r.json();
@@ -129,6 +146,11 @@ export function initGifts() {
   const form = $<HTMLFormElement>('gf-claim-form')!;
   const amountEl = form.elements.namedItem('amount') as HTMLInputElement;
   const nameEl = form.elements.namedItem('name') as HTMLInputElement;
+  const contactEl = form.elements.namedItem('contact') as HTMLInputElement;
+  const orgDlg = $<HTMLDialogElement>('gf-org')!;
+  const orgForm = $<HTMLFormElement>('gf-org-form')!;
+  const orgEl = orgForm.elements.namedItem('contact') as HTMLInputElement;
+  bindDialog(orgDlg);
   let current: Gift | null = null;
   let lastToken = '';
 
@@ -139,6 +161,9 @@ export function initGifts() {
     $('gf-amount-field')!.hidden = !g.group;
     $('gf-claim-ok')!.textContent = g.group ? T.okChip : T.ok;
     amountEl.value = '';
+    // организатор один: если кто-то уже взялся, поле не показываем
+    $('gf-contact-field')!.hidden = !g.group || !!states[g.id]?.o;
+    contactEl.value = '';
     openDialog(claimDlg);
     (g.group ? amountEl : nameEl).focus({ preventScroll: true });
   }
@@ -150,9 +175,11 @@ export function initGifts() {
     const amount = g.group ? parsePrice(amountEl.value) : null;
     if (g.group && (!amount || amount < 100)) return showSnackbar(T.eAmount, { error: true });
     if (g.group && amount! > left(g)) return showSnackbar(fmt(T.eMuch, { left: money(left(g)) }), { error: true });
+    const contact = $('gf-contact-field')!.hidden ? '' : contactEl.value.trim();
+    if (contact && !parseTelegram(contact)) return showSnackbar(T.eContact, { error: true });
     const ok = $<HTMLButtonElement>('gf-claim-ok')!;
     ok.disabled = true;
-    const r = await post({ op: 'claim', id: g.id, name: nameEl.value, amount });
+    const r = await post({ op: 'claim', id: g.id, name: nameEl.value, amount, contact });
     ok.disabled = false;
     if (!r.ok) {
       await load();
@@ -167,6 +194,30 @@ export function initGifts() {
     setMine(my);
     closeDialog(claimDlg);
     openDialog(thanksDlg);
+    void load();
+  });
+
+  // ---------- Соберу деньги (после взноса) ----------
+  function openOrg(g: Gift) {
+    current = g;
+    $('gf-org-text')!.textContent = fmt(T.dOrgText, { t: g.name });
+    orgEl.value = '';
+    openDialog(orgDlg);
+    orgEl.focus({ preventScroll: true });
+  }
+  orgForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const g = current;
+    const token = g && mine()[g.id]?.[0];
+    if (!g || !token) return;
+    if (!parseTelegram(orgEl.value)) return showSnackbar(T.eContact, { error: true });
+    const ok = $<HTMLButtonElement>('gf-org-ok')!;
+    ok.disabled = true;
+    const r = await post({ op: 'organize', token, contact: orgEl.value });
+    ok.disabled = false;
+    if (r.ok) showSnackbar(T.orgDone, { ms: 3000 });
+    else showSnackbar(r.error === 'has_organizer' ? T.eHasOrg : r.error === 'not_found' ? T.eGone : T.eNet, { error: true });
+    closeDialog(orgDlg);
     void load();
   });
 
@@ -208,6 +259,7 @@ export function initGifts() {
     const g = id && byId.get(id);
     if (!g) return;
     if (el.closest('[data-claim]')) openClaim(g);
+    else if (el.closest('[data-volunteer]')) openOrg(g);
     else if (el.closest('[data-undo]')) askUndo(mine()[g.id] ?? []);
   });
 
