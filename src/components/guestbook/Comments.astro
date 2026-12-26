@@ -117,7 +117,7 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
   .gb__list:empty { display: none; }
   .gb-card, .gb-entry { margin: 0; padding: 20px; border: 1px solid var(--md-outline-variant); border-radius: 24px; background: var(--md-surface-container-lowest); }
 
-  .gb-form { display: grid; gap: 16px; }
+  .gb-form { display: grid; gap: 16px; scroll-margin-top: calc(var(--topbar-h) + 16px); }
   .gb-field { position: relative; display: block; }
   .gb-field > span { position: absolute; top: -8px; left: 12px; padding: 0 4px; background: var(--md-surface-container-lowest); color: var(--md-on-surface-variant); }
   .gb-field input, .gb-field textarea { display: block; box-sizing: border-box; width: 100%; min-height: 56px; padding: 16px; border: 1px solid var(--md-outline); border-radius: 4px; outline: 0; background: none; color: var(--md-on-surface); }
