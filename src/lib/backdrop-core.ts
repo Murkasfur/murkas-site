@@ -5,14 +5,14 @@ import type { DateIcon } from './special-dates';
 
 export const THEMES = {
   winter: { ru: 'Зима', about: 'снежинки' },
-  spring: { ru: 'Весна', about: 'лепестки' },
-  summer: { ru: 'Лето', about: 'арбузные дольки и семечки' },
+  spring: { ru: 'Весна', about: 'цветы, клевер и лепестки' },
+  summer: { ru: 'Лето', about: 'арбузные дольки, семечки и солнышки' },
   autumn: { ru: 'Осень', about: 'листья' },
-  newyear: { ru: 'Новый год', about: 'снегопад, звёзды и гирлянда' },
+  newyear: { ru: 'Новый год', about: 'снежинки, звёздочки и гирлянда' },
   valentine: { ru: 'День святого Валентина', about: 'сердечки' },
-  halloween: { ru: 'Хэллоуин', about: 'летучие мыши и огоньки' },
-  canada: { ru: 'День Канады', about: 'красные кленовые листья' },
-  party: { ru: 'Праздник', about: 'конфетти' },
+  halloween: { ru: 'Хэллоуин', about: 'привидения и огоньки' },
+  canada: { ru: 'День Канады', about: 'красный салют' },
+  party: { ru: 'Праздник', about: 'конфетти из фигур Material' },
 } as const;
 export type BackdropTheme = keyof typeof THEMES;
 export const themeKeys = Object.keys(THEMES) as BackdropTheme[];

@@ -1,153 +1,217 @@
-// Рисует сезонный фон на canvas позади страницы (components/Backdrop.astro).
-// Положение каждой частицы - чистая функция от времени и её номера, состояния нет:
-// при переходе на другую страницу снег продолжает падать с того же места.
+// Рисует сезонный фон на canvas позади страницы (components/Backdrop.astro) по правилам Material 3:
+// плоские фигуры из Murkas M3 Kit, цвета - роли темы (--md-*), без размытия и градиентов.
+// Крупные фигуры у краёв медленно вращаются и перетекают друг в друга, мелкие падают или поднимаются.
+// Положение - чистая функция от времени, состояния нет: при переходе на другую страницу
+// снег продолжает падать с того же места.
+import { M3_SHAPES, type M3Shape } from '../data/m3-shapes';
 import type { BackdropTheme, Density } from '../lib/backdrop-core';
 
-type Mode = 'light' | 'dark';
-type Shape = 'flake' | 'dot' | 'glow' | 'petal' | 'leaf' | 'maple' | 'heart' | 'bat' | 'confetti' | 'paw' | 'seed' | 'slice' | 'star';
+// Роли цвета: [светлая тема, тёмная тема]. Те же, что в макете
+const ROLES = {
+  neutral: ['surface-container-high', 'surface-container-high'],
+  pink: ['primary-fixed', 'on-primary-fixed'],
+  lime: ['tertiary-fixed', 'on-tertiary-fixed'],
+  frost: ['outline-variant', 'primary-fixed'],
+  ice: ['surface-dim', 'outline'],
+  blush: ['primary-fixed-dim', 'on-primary-fixed-variant'],
+  leaf: ['tertiary-fixed-dim', 'on-tertiary-fixed-variant'],
+  red: ['primary', 'primary-container'],
+  green: ['secondary-container', 'secondary-container'],
+  limeSmall: ['tertiary-container', 'tertiary-container'],
+  ink: ['inverse-surface', 'outline'],
+} as const;
+type Role = keyof typeof ROLES;
+
+/** Кроме фигур кита: иконки Material Symbols (ac_unit, pets) и две сборки из фигур кита */
+type Small = M3Shape | 'snowflake' | 'paw' | 'slice' | 'ghostFace';
 type Layer = {
-  shape: Shape;
-  /** Доля частиц темы */
+  shape: Small;
+  role: Role;
+  /** Доля мелких фигур темы */
   share: number;
   /** Размер, px */
   size: [number, number];
-  /** Скорость, px/с: вниз > 0, вверх < 0. У bat - по горизонтали */
+  /** Скорость, px/с: вниз > 0, вверх < 0 */
   speed: [number, number];
   /** Размах покачивания, px */
   sway: number;
-  /** Крутится на лету */
+  /** Скорость вращения, рад/с. Без неё фигура только покачивается */
   spin?: number;
-  /** Мерцает */
-  twinkle?: boolean;
-  alpha: number;
-  light: string[];
-  dark: string[];
+};
+type Theme = {
+  /** Крупные фигуры: [форма, во что перетекает, роль]. Места: слева сверху, справа снизу, внизу */
+  big: [M3Shape, M3Shape, Role][];
+  small: Layer[];
 };
 
-const SNOW = { light: ['#8fb3cf', '#a9bfd6', '#d79aa6'], dark: ['#ffffff', '#dcecf7', '#ffdadb'] };
-const snow = (k: number): Layer[] => [
-  { shape: 'dot', share: 0.95 * k, size: [3, 8], speed: [18, 42], sway: 18, alpha: 0.7, ...SNOW },
-  { shape: 'flake', share: 0.38 * k, size: [14, 30], speed: [26, 58], sway: 30, spin: 0.25, alpha: 0.75, ...SNOW },
-];
+const SNOWFLAKE = { shape: 'snowflake', role: 'frost', size: [16, 34], speed: [22, 52], sway: 28, spin: 0.25 } satisfies Omit<Layer, 'share'>;
+const SNOW_DOT = { shape: 'circle', role: 'ice', size: [6, 14], speed: [18, 40], sway: 18 } satisfies Omit<Layer, 'share'>;
+const SNOW_CLOVER = { shape: 'clover8', role: 'blush', size: [14, 28], speed: [16, 34], sway: 24, spin: 0.2 } satisfies Omit<Layer, 'share'>;
 
-const LAYERS: Record<BackdropTheme, Layer[]> = {
-  winter: snow(1),
-  newyear: [
-    ...snow(1.15),
-    { shape: 'star', share: 0.16, size: [8, 14], speed: [3, 8], sway: 6, twinkle: true, alpha: 0.9, light: ['#d99a1c', '#068730', '#ba0037'], dark: ['#ffd98a', '#d5ff7f', '#ffb2b7'] },
-  ],
-  spring: [
-    { shape: 'petal', share: 0.75, size: [10, 20], speed: [18, 40], sway: 46, spin: 0.5, alpha: 0.75, light: ['#f3a3b4', '#f7bccb', '#eb8aa2'], dark: ['#ffb2c0', '#e88ba1', '#ffd6de'] },
-  ],
-  summer: [
-    { shape: 'seed', share: 0.4, size: [8, 12], speed: [14, 30], sway: 20, spin: 0.4, alpha: 0.6, light: ['#30302f', '#5b3f41'], dark: ['#c9c6c3', '#8d8a87'] },
-    { shape: 'slice', share: 0.2, size: [24, 38], speed: [12, 24], sway: 26, spin: 0.2, alpha: 0.8, light: ['#e8405f'], dark: ['#d63a58'] },
-    { shape: 'glow', share: 0.3, size: [10, 20], speed: [-14, -5], sway: 40, twinkle: true, alpha: 0.7, light: ['#b6e35a', '#e9c84a'], dark: ['#d5ff7f', '#ffe48a'] },
-  ],
-  autumn: [
-    { shape: 'maple', share: 0.35, size: [18, 32], speed: [20, 40], sway: 60, spin: 0.4, alpha: 0.75, light: ['#d8622b', '#c23a22', '#dc9a26'], dark: ['#e07a3f', '#c9492f', '#e0a63a'] },
-    { shape: 'leaf', share: 0.4, size: [12, 22], speed: [22, 46], sway: 50, spin: 0.6, alpha: 0.7, light: ['#dc9a26', '#b9652b', '#8a9a2f'], dark: ['#e0a63a', '#b9652b', '#a8b84a'] },
-  ],
-  valentine: [
-    { shape: 'heart', share: 0.65, size: [10, 26], speed: [-34, -14], sway: 26, alpha: 0.65, light: ['#e8405f', '#f08ba0', '#ba0037'], dark: ['#ff8da0', '#ffb2b7', '#d63a58'] },
-  ],
-  halloween: [
-    { shape: 'bat', share: 0.24, size: [24, 46], speed: [34, 80], sway: 34, alpha: 0.75, light: ['#3b2a4a', '#30302f'], dark: ['#8d6fb0', '#6b5387'] },
-    { shape: 'glow', share: 0.5, size: [8, 18], speed: [-26, -8], sway: 22, twinkle: true, alpha: 0.8, light: ['#f08a24', '#8d6fb0'], dark: ['#ff9d3d', '#b98cf0'] },
-  ],
-  canada: [
-    { shape: 'maple', share: 0.6, size: [16, 32], speed: [20, 42], sway: 50, spin: 0.35, alpha: 0.75, light: ['#d4213d', '#ea7f8d'], dark: ['#ef4459', '#ffb2b7'] },
-  ],
-  party: [
-    { shape: 'confetti', share: 1.1, size: [8, 14], speed: [34, 74], sway: 28, spin: 1.2, alpha: 0.85, light: ['#ba0037', '#068730', '#b6e35a', '#e9a92a', '#247da2'], dark: ['#ffb2b7', '#36a54a', '#d5ff7f', '#ffd98a', '#83d0f9'] },
-  ],
+const THEMES: Record<BackdropTheme, Theme> = {
+  newyear: {
+    big: [['cookie12', 'softBurst', 'neutral'], ['softBurst', 'cookie9', 'pink'], ['circle', 'clover8', 'neutral']],
+    small: [
+      { ...SNOWFLAKE, share: 0.45 },
+      { ...SNOW_DOT, share: 0.35 },
+      { ...SNOW_CLOVER, share: 0.14 },
+      { shape: 'verySunny', role: 'leaf', share: 0.1, size: [16, 28], speed: [12, 26], sway: 20, spin: 0.3 },
+    ],
+  },
+  winter: {
+    big: [['clover8', 'cookie12', 'neutral'], ['cookie12', 'softBurst', 'neutral'], ['circle', 'cookie9', 'pink']],
+    small: [{ ...SNOWFLAKE, share: 0.5 }, { ...SNOW_DOT, share: 0.4 }, { ...SNOW_CLOVER, share: 0.12 }],
+  },
+  spring: {
+    big: [['flower', 'clover8', 'pink'], ['clover8', 'flower', 'lime'], ['clover4', 'puffyDiamond', 'neutral']],
+    small: [
+      { shape: 'flower', role: 'blush', share: 0.4, size: [18, 36], speed: [16, 34], sway: 40, spin: 0.35 },
+      { shape: 'oval', role: 'blush', share: 0.25, size: [10, 20], speed: [20, 42], sway: 46, spin: 0.6 },
+      { shape: 'clover4', role: 'leaf', share: 0.2, size: [16, 30], speed: [14, 30], sway: 30, spin: 0.3 },
+    ],
+  },
+  summer: {
+    big: [['verySunny', 'sunny', 'lime'], ['sunny', 'verySunny', 'neutral'], ['semicircle', 'circle', 'pink']],
+    small: [
+      { shape: 'slice', role: 'red', share: 0.25, size: [24, 42], speed: [14, 28], sway: 26, spin: 0.2 },
+      { shape: 'oval', role: 'ink', share: 0.28, size: [8, 14], speed: [18, 36], sway: 20, spin: 0.4 },
+      { shape: 'sunny', role: 'leaf', share: 0.25, size: [16, 30], speed: [12, 26], sway: 24, spin: 0.3 },
+    ],
+  },
+  autumn: {
+    big: [['fan', 'gem', 'neutral'], ['cookie7', 'puffyDiamond', 'pink'], ['oval', 'pill', 'lime']],
+    small: [
+      { shape: 'fan', role: 'red', share: 0.25, size: [16, 32], speed: [20, 42], sway: 54, spin: 0.5 },
+      { shape: 'fan', role: 'blush', share: 0.25, size: [16, 30], speed: [18, 38], sway: 50, spin: 0.45 },
+      { shape: 'oval', role: 'leaf', share: 0.3, size: [12, 24], speed: [22, 44], sway: 46, spin: 0.6 },
+    ],
+  },
+  valentine: {
+    big: [['puffy', 'puffyDiamond', 'neutral'], ['heart', 'heart', 'pink'], ['circle', 'clover4', 'neutral']],
+    small: [
+      { shape: 'heart', role: 'red', share: 0.3, size: [14, 32], speed: [-34, -14], sway: 24 },
+      { shape: 'heart', role: 'blush', share: 0.42, size: [14, 34], speed: [-30, -12], sway: 28 },
+    ],
+  },
+  halloween: {
+    big: [['ghost', 'ghost', 'neutral'], ['boom', 'burst', 'pink'], ['softBoom', 'softBurst', 'neutral']],
+    small: [
+      { shape: 'ghostFace', role: 'ink', share: 0.32, size: [22, 44], speed: [-30, -12], sway: 34 },
+      { shape: 'softBurst', role: 'red', share: 0.16, size: [14, 28], speed: [-22, -8], sway: 20, spin: 0.3 },
+      { shape: 'circle', role: 'leaf', share: 0.3, size: [6, 14], speed: [-26, -8], sway: 22 },
+    ],
+  },
+  canada: {
+    big: [['boom', 'burst', 'pink'], ['burst', 'softBurst', 'neutral'], ['circle', 'cookie12', 'pink']],
+    small: [
+      { shape: 'boom', role: 'red', share: 0.28, size: [20, 40], speed: [16, 34], sway: 26, spin: 0.35 },
+      { shape: 'burst', role: 'blush', share: 0.28, size: [18, 34], speed: [16, 34], sway: 26, spin: 0.3 },
+      { shape: 'circle', role: 'red', share: 0.2, size: [6, 14], speed: [18, 40], sway: 18 },
+    ],
+  },
+  party: {
+    big: [['pill', 'oval', 'lime'], ['puffyDiamond', 'clover4', 'pink'], ['triangle', 'circle', 'neutral']],
+    small: (
+      [['pill', 'green'], ['triangle', 'red'], ['diamond', 'limeSmall'], ['semicircle', 'blush'], ['square', 'red']] as [M3Shape, Role][]
+    ).map(([shape, role]) => ({ shape, role, share: 0.18, size: [14, 28], speed: [30, 66], sway: 28, spin: 0.9 })),
+  },
 };
-const PAWS: Layer = { shape: 'paw', share: 0.22, size: [18, 30], speed: [-20, -8], sway: 16, alpha: 0.55, light: ['#ba0037', '#068730', '#8fb03a'], dark: ['#ffb2b7', '#36a54a', '#d5ff7f'] };
+const PAWS: Layer = { shape: 'paw', role: 'limeSmall', share: 0.2, size: [22, 36], speed: [-20, -8], sway: 16 };
 
-// Контуры в поле 24x24
-const PATHS: Partial<Record<Shape, string>> = {
-  heart: 'M12 21C5 15.5 2 12.2 2 8.3 2 5.3 4.3 3 7.2 3 9.1 3 10.9 4 12 5.6 13.1 4 14.9 3 16.8 3 19.7 3 22 5.3 22 8.3 22 12.2 19 15.5 12 21Z',
-  petal: 'M12 22C5 17 4 9 9 2.5 10 4 11 4.6 12 4.8 13 4.6 14 4 15 2.5 20 9 19 17 12 22Z',
-  leaf: 'M12 1C18 6 19.5 13 12.6 19.5L12.6 23 11.4 23 11.4 19.5C4.5 13 6 6 12 1Z',
-  maple: 'M12 1 14 5.2 16.3 4 15.6 9.6 18.2 7 19 8.9 22.4 8.3 21.2 11.6 23 12.7 18 16.6 18.6 18.6 12.6 17.8 12.6 23 11.4 23 11.4 17.8 5.4 18.6 6 16.6 1 12.7 2.8 11.6 1.6 8.3 5 8.9 5.8 7 8.4 9.6 7.7 4 10 5.2Z',
-  bat: 'M12 9.2 12.9 7.4 13.6 9.4C15 9 16 7.6 16.4 5.8 19.6 6.6 22.4 9.2 23.6 13.4 21.6 12.2 19.6 12.4 18.4 14.2 17 13 15 13.2 14 15 13.4 16 12.6 17.2 12 18.4 11.4 17.2 10.6 16 10 15 9 13.2 7 13 5.6 14.2 4.4 12.4 2.4 12.2.4 13.4 1.6 9.2 4.4 6.6 7.6 5.8 8 7.6 9 9 10.4 9.4L11.1 7.4Z',
-  seed: 'M12 3C16 9 17.5 13 17.5 16 17.5 19.3 15 21.5 12 21.5 9 21.5 6.5 19.3 6.5 16 6.5 13 8 9 12 3Z',
-  star: 'M12 1C12.9 8 16 11.1 23 12 16 12.9 12.9 16 12 23 11.1 16 8 12.9 1 12 8 11.1 11.1 8 12 1Z',
-  paw: 'M12 11.5C15 11.5 18.5 15.2 18.5 18.2 18.5 20.2 17 21.2 15.2 21 14 20.9 13 20.6 12 20.6 11 20.6 10 20.9 8.8 21 7 21.2 5.5 20.2 5.5 18.2 5.5 15.2 9 11.5 12 11.5ZM6.5 10.2A2.2 2.9 0 1 1 2.1 10.2 2.2 2.9 0 1 1 6.5 10.2ZM11.2 6A2.2 3 0 1 1 6.8 6 2.2 3 0 1 1 11.2 6ZM17.2 6A2.2 3 0 1 1 12.8 6 2.2 3 0 1 1 17.2 6ZM21.9 10.2A2.2 2.9 0 1 1 17.5 10.2 2.2 2.9 0 1 1 21.9 10.2Z',
-};
+// Material Symbols, поле 24x24
+const AC_UNIT =
+  'M22 11h-4.17l3.24-3.24-1.41-1.42L15 11h-2V9l4.66-4.66-1.42-1.41L13 6.17V2h-2v4.17L7.76 2.93 6.34 4.34 11 9v2H9L4.34 6.34 2.93 7.76 6.17 11H2v2h4.17l-3.24 3.24 1.41 1.42L9 13h2v2l-4.66 4.66 1.42 1.41L11 17.83V22h2v-4.17l3.24 3.24 1.42-1.41L13 15v-2h2l4.66 4.66 1.41-1.42L17.83 13H22z';
+const PETS =
+  'M4.5 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm4.5-4a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm6 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm4.5 4a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm-2.2 4.4c-.87-1.02-1.6-1.89-2.48-2.91-.46-.54-1.05-1.08-1.75-1.32-.11-.04-.22-.07-.33-.09-.25-.04-.52-.04-.78-.04s-.53 0-.79.05c-.11.02-.22.05-.33.09-.7.24-1.28.78-1.75 1.32-.87 1.02-1.6 1.89-2.48 2.91-1.31 1.31-2.92 2.76-2.62 4.79.29 1.02 1.02 2.03 2.33 2.32.73.15 3.06-.44 5.54-.44h.18c2.48 0 4.81.58 5.54.44 1.31-.29 2.04-1.31 2.33-2.32.31-2.04-1.3-3.49-2.61-4.8z';
 
-/** Заранее нарисованная картинка частицы: дальше только drawImage, это дёшево */
-function sprite(shape: Shape, color: string, size: number) {
+/** Картинка мелкой фигуры рисуется один раз, дальше только drawImage */
+function sprite(shape: Small, role: Role, size: number, color: (role: string) => string, dark: 0 | 1) {
   const c = document.createElement('canvas');
   c.width = c.height = Math.ceil(size);
   const g = c.getContext('2d')!;
-  g.scale(c.width / 24, c.height / 24);
-  g.fillStyle = g.strokeStyle = color;
-  if (shape === 'dot' || shape === 'glow') {
-    const grad = g.createRadialGradient(12, 12, 0, 12, 12, 12);
-    grad.addColorStop(0, color);
-    grad.addColorStop(shape === 'dot' ? 0.55 : 0.18, shape === 'dot' ? color : `${color}88`);
-    grad.addColorStop(1, `${color}00`);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 24, 24);
-  } else if (shape === 'flake') {
-    g.lineWidth = 1.5;
-    g.lineCap = 'round';
-    g.translate(12, 12);
-    g.beginPath();
-    for (let i = 0; i < 6; i++) {
-      g.moveTo(0, 0);
-      g.lineTo(0, -10.5);
-      g.moveTo(-2.8, -9);
-      g.lineTo(0, -6.4);
-      g.lineTo(2.8, -9);
-      g.moveTo(-1.9, -5.2);
-      g.lineTo(0, -3.5);
-      g.lineTo(1.9, -5.2);
-      g.rotate(Math.PI / 3);
-    }
-    g.stroke();
-  } else if (shape === 'confetti') {
-    g.fillRect(7, 3, 10, 18);
-  } else if (shape === 'slice') {
-    // арбузная долька: корка, белый слой, мякоть, косточки
-    const half = (r: number, fill: string) => {
-      g.fillStyle = fill;
-      g.beginPath();
-      g.arc(12, 7, r, 0, Math.PI);
-      g.fill();
-    };
-    half(11, '#068730');
-    half(9.2, '#e9f7c8');
-    half(8.2, color);
-    g.fillStyle = '#30302f';
-    for (const [x, y] of [[8, 9.5], [12, 11.5], [16, 9.5]]) {
-      g.beginPath();
-      g.ellipse(x, y, 0.7, 1.1, 0, 0, 7);
-      g.fill();
-    }
-  } else {
-    g.fill(new Path2D(PATHS[shape]!));
-  }
+  const fill = (d: string, css: string, scale = 1, dx = 0, dy = 0, box = 380) => {
+    g.save();
+    g.scale(c.width / box, c.height / box);
+    g.translate(dx, dy);
+    g.scale(scale, scale);
+    g.fillStyle = css;
+    g.fill(new Path2D(d));
+    g.restore();
+  };
+  const main = color(ROLES[role][dark]);
+  if (shape === 'snowflake') fill(AC_UNIT, main, 1, 0, 0, 24);
+  else if (shape === 'paw') fill(PETS, main, 1, 0, 0, 24);
+  else if (shape === 'slice') {
+    // арбузная долька: корка, светлый слой, мякоть
+    fill(M3_SHAPES.semicircle, color('secondary-container'));
+    fill(M3_SHAPES.semicircle, color('tertiary-fixed'), 0.84, 30, 42);
+    fill(M3_SHAPES.semicircle, color('primary-container'), 0.7, 57, 76);
+  } else if (shape === 'ghostFace') {
+    fill(M3_SHAPES.ghost, main);
+    g.globalCompositeOperation = 'destination-out';
+    fill(M3_SHAPES.circle, '#000', 0.2, 104, 120);
+    fill(M3_SHAPES.circle, '#000', 0.2, 200, 120);
+  } else fill(M3_SHAPES[shape], main);
   return c;
 }
+
+/** Контур в полярных координатах от центра: так любую фигуру можно плавно перетечь в любую */
+const STEPS = 360;
+const profiles = new Map<M3Shape, Float32Array>();
+function profile(shape: M3Shape) {
+  const ready = profiles.get(shape);
+  if (ready) return ready;
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', M3_SHAPES[shape]);
+  const len = path.getTotalLength();
+  const out = new Float32Array(STEPS).fill(-1);
+  const N = STEPS * 4;
+  for (let i = 0; i < N; i++) {
+    const p = path.getPointAtLength((len * i) / N);
+    const a = Math.round((Math.atan2(p.y - 190, p.x - 190) / (Math.PI * 2) + 1) * STEPS) % STEPS;
+    out[a] = Math.max(out[a], Math.hypot(p.x - 190, p.y - 190) / 190);
+  }
+  // углы, куда не попала ни одна точка, берём между соседями
+  for (let i = 0; i < STEPS; i++) {
+    if (out[i] >= 0) continue;
+    let a = 1, b = 1;
+    while (out[(i - a + STEPS) % STEPS] < 0) a++;
+    while (out[(i + b) % STEPS] < 0) b++;
+    out[i] = (out[(i - a + STEPS) % STEPS] * b + out[(i + b) % STEPS] * a) / (a + b);
+  }
+  profiles.set(shape, out);
+  return out;
+}
+
+/** Пружина M3 Expressive: быстро разгоняется, чуть проскакивает и успокаивается */
+const spring = (s: number) => (s <= 0 ? 0 : s >= 2 ? 1 : 1 - Math.exp(-5 * s) * (Math.cos(4.4 * s) + 1.136 * Math.sin(4.4 * s)));
+const HOLD = 9; // с между превращениями
+
+const PLACES = [
+  { x: 0.02, y: 0.1, k: 1, turn: 150 },
+  { x: 0.97, y: 0.86, k: 1.2, turn: -190 },
+  { x: 0.36, y: 1.03, k: 0.7, turn: 130 },
+];
+/** Эти фигуры не вращаем, а чуть покачиваем: вверх ногами они не читаются */
+const UPRIGHT = new Set<Small>(['heart', 'ghost', 'ghostFace', 'paw']);
 
 type P = { layer: Layer; img: HTMLCanvasElement; size: number; x: number; y: number; v: number; phase: number; depth: number };
 
 export function startBackdrop(canvas: HTMLCanvasElement) {
   const root = document.documentElement;
   const g = canvas.getContext('2d');
-  const theme = canvas.dataset.theme as BackdropTheme;
-  if (!g || !LAYERS[theme]) return;
-  const layers = canvas.dataset.paws === '1' ? [...LAYERS[theme], PAWS] : LAYERS[theme];
+  const theme = THEMES[canvas.dataset.season as BackdropTheme];
+  if (!g || !theme) return;
+  const layers = canvas.dataset.paws === '1' ? [...theme.small, PAWS] : theme.small;
   const density = { low: 0.5, mid: 1, high: 1.7 }[(canvas.dataset.density as Density) ?? 'mid'] ?? 1;
 
   let W = 0;
   let H = 0;
   let parts: P[] = [];
+  let bigColors: string[] = [];
   let raf = 0;
 
-  /** Постоянный «случайный» набор чисел: на каждой странице частицы одни и те же */
+  /** Постоянный «случайный» набор чисел: на каждой странице фигуры одни и те же */
   const random = () => {
     let s = 20261226;
     return () => {
@@ -165,54 +229,65 @@ export function startBackdrop(canvas: HTMLCanvasElement) {
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     g!.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const mode: Mode = root.dataset.mode === 'dark' ? 'dark' : 'light';
-    const total = Math.min(110, Math.max(26, (W * H) / 15000)) * density;
+    const css = getComputedStyle(root);
+    const color = (role: string) => css.getPropertyValue(`--md-${role}`).trim();
+    const dark = root.dataset.mode === 'dark' ? 1 : 0;
+    bigColors = theme.big.map(([, , role]) => color(ROLES[role][dark]));
+    const total = Math.min(90, Math.max(24, (W * H) / 17000)) * density;
     const rnd = random();
-    const sprites = new Map<string, HTMLCanvasElement>();
-    parts = layers.flatMap((layer) =>
-      Array.from({ length: Math.max(1, Math.round(total * layer.share)) }, () => {
+    parts = layers.flatMap((layer) => {
+      const img = sprite(layer.shape, layer.role, layer.size[1] * dpr, color, dark);
+      return Array.from({ length: Math.max(1, Math.round(total * layer.share)) }, () => {
         const depth = rnd(); // 0 - далеко (мелкие и медленные), 1 - близко
         const mix = ([a, b]: [number, number]) => a + (b - a) * depth;
-        const color = layer[mode][Math.floor(rnd() * layer[mode].length)];
-        const id = layer.shape + color;
-        if (!sprites.has(id)) sprites.set(id, sprite(layer.shape, color, layer.size[1] * dpr));
-        return { layer, img: sprites.get(id)!, size: mix(layer.size), x: rnd(), y: rnd(), v: mix(layer.speed), phase: rnd() * 6.283, depth };
-      }),
-    );
+        return { layer, img, size: mix(layer.size), x: rnd(), y: rnd(), v: mix(layer.speed), phase: rnd() * 6.283, depth };
+      });
+    });
   }
 
   const wrap = (v: number, max: number) => ((v % max) + max) % max;
+
+  function drawBig(t: number, scroll: number) {
+    const base = Math.min(520, 170 + W * 0.18);
+    theme.big.forEach(([from, to], i) => {
+      const place = PLACES[i];
+      // фигуры меняются по очереди, а не все разом
+      const clock = t / HOLD + i / 3;
+      const n = Math.floor(clock);
+      const k = spring((clock - n) * HOLD);
+      const [a, b] = n % 2 ? [profile(from), profile(to)] : [profile(to), profile(from)];
+      const r = (base * place.k) / 2;
+      const angle = UPRIGHT.has(from) ? Math.sin(t / 5 + i) * 0.12 : ((t / place.turn) % 1) * Math.PI * 2;
+      const cx = W * place.x;
+      const cy = H * place.y - Math.min(scroll * 0.06, 80);
+      g!.beginPath();
+      for (let s = 0; s < STEPS; s++) {
+        const rad = r * (a[s] + (b[s] - a[s]) * k);
+        const th = (s / STEPS) * Math.PI * 2 + angle;
+        g!.lineTo(cx + Math.cos(th) * rad, cy + Math.sin(th) * rad);
+      }
+      g!.closePath();
+      g!.fillStyle = bigColors[i];
+      g!.fill();
+    });
+  }
 
   function draw() {
     const t = Date.now() / 1000;
     const scroll = scrollY;
     g!.clearRect(0, 0, W, H);
+    drawBig(t, scroll);
     for (const p of parts) {
       const { layer, size } = p;
       const pad = size + layer.sway;
       const wave = Math.sin(t * 0.6 + p.phase);
-      let x: number;
-      let y: number;
-      let angle = 0;
-      let flap = 1;
-      if (layer.shape === 'bat') {
-        const dir = p.phase > 3.14 ? 1 : -1;
-        x = wrap(p.x * W + dir * p.v * t, W + pad * 2) - pad;
-        y = p.y * H * 0.8 + Math.sin(t * 1.1 + p.phase) * layer.sway;
-        flap = 0.6 + 0.4 * Math.abs(Math.sin(t * 5 + p.phase));
-      } else {
-        x = wrap(p.x * W + wave * layer.sway, W + pad) - pad / 2;
-        y = p.y * H + p.v * t;
-        angle = layer.spin ? p.phase + t * layer.spin * (p.phase > 3.14 ? 1 : -1) : wave * 0.25;
-        if (layer.shape === 'confetti' || layer.shape === 'petal') flap = Math.cos(t * 1.6 + p.phase);
-      }
-      // ближние частицы сильнее сдвигаются при прокрутке - появляется глубина
-      y = wrap(y - scroll * (0.08 + 0.22 * p.depth), H + pad * 2) - pad;
-      g!.globalAlpha = layer.alpha * (0.45 + 0.55 * p.depth) * (layer.twinkle ? 0.55 + 0.45 * Math.sin(t * 1.8 + p.phase * 3) : 1);
+      const x = wrap(p.x * W + wave * layer.sway, W + pad) - pad / 2;
+      // ближние фигуры сильнее сдвигаются при прокрутке - появляется глубина
+      const y = wrap(p.y * H + p.v * t - scroll * (0.08 + 0.22 * p.depth), H + pad * 2) - pad;
+      const angle = layer.spin ? p.phase + t * layer.spin * (p.phase > 3.14 ? 1 : -1) : wave * 0.25;
       g!.save();
       g!.translate(x, y);
-      if (angle) g!.rotate(angle);
-      if (flap !== 1) g!.scale(layer.shape === 'bat' ? 1 : flap, layer.shape === 'bat' ? flap : 1);
+      g!.rotate(angle);
       g!.drawImage(p.img, -size / 2, -size / 2, size, size);
       g!.restore();
     }

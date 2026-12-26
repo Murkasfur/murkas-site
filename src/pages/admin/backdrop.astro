@@ -32,7 +32,7 @@ const calendar = themeCalendar(today, dates);
 const range = (a: string, b: string) => (a === b ? fmtDay(a) : `${fmtDay(a)} - ${fmtDay(b)}`);
 ---
 
-<AdminLayout title="Фон" active="backdrop" subtitle="Снег, листья и праздничные темы позади страниц. Портфолио не затрагивает.">
+<AdminLayout title="Фон" active="backdrop" subtitle="Фигуры Material 3 позади страниц: снег, листья и праздники. Портфолио не затрагивает.">
   <a slot="actions" class="md-btn md-btn--outlined" href="/" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Открыть сайт</a>
 
   <div class="adm-split">
@@ -61,7 +61,7 @@ const range = (a: string, b: string) => (a === b ? fmtDay(a) : `${fmtDay(a)} - $
       </label>
 
       <div class="bd-group">
-        <span class="adm-label">Сколько частиц</span>
+        <span class="adm-label">Сколько мелких фигур</span>
         <div class="adm-chips">
           {DENSITIES.map((d) => (
             <label class="adm-chip"><input type="radio" name="density" value={d} checked={s.density === d} />{DENSITY_RU[d]}</label>
