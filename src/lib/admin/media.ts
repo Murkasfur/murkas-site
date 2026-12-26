@@ -102,12 +102,16 @@ export async function updateMeta(id: string, m: {
     m.person_name, m.person_url, m.taken_date, m.created_date, m.original_url, id).run();
 }
 
-export async function listMedia(status: string, kind: string | null, page: number, perPage = 48) {
+export async function listMedia(status: string, kind: string | null, page: number, eventId: string | null = null, perPage = 48) {
   const where = [`status = ?`];
   const args: unknown[] = [status];
   if (kind === 'photo' || kind === 'art') {
     where.push(`kind = ?`);
     args.push(kind);
+  }
+  if (eventId) {
+    where.push(`event_id = ?`);
+    args.push(eventId);
   }
   const order = status === 'published' ? `pinned DESC, coalesce(published_at, uploaded_at) DESC` : status === 'rejected' ? `rejected_at DESC` : `uploaded_at DESC, position`;
   const [rows, total] = await env.DB.batch([

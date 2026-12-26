@@ -32,6 +32,8 @@ export type EventDraft = {
   venue_ru?: string | null;
   venue_en?: string | null;
   suit?: 'full' | 'partial' | 'nosuit' | null;
+  /** Подивент: id кона, внутри которого он проходит. Без своей даты = дни кона */
+  parent_id?: string | null;
 };
 
 export type Kind = 'con' | 'meet' | 'local';
@@ -130,7 +132,7 @@ const day = (d: string) => {
   return `${dd} ${MONTHS_RU[m - 1].slice(0, 3)} ${y}`;
 };
 export const dateText = (e: EventDraft) =>
-  (e.start_date ? (e.end_date ? `${day(e.start_date)} - ${day(e.end_date)}` : day(e.start_date)) : `≈ ${e.approx_ru ?? '?'}`) +
+  (!e.start_date && !e.sort_key && e.parent_id ? 'в дни кона' : e.start_date ? (e.end_date ? `${day(e.start_date)} - ${day(e.end_date)}` : day(e.start_date)) : `≈ ${e.approx_ru ?? '?'}`) +
   (e.start_time ? `, ${e.start_time}-${e.end_time}` : '');
 
 export async function listEvents(db: D1Database): Promise<EventRow[]> {
@@ -153,18 +155,18 @@ export async function insertEvent(db: D1Database, d: EventDraft): Promise<string
   for (let i = 2; await getEvent(db, id); i++) id = `${base}-${year}-${i}`.replace('--', '-');
   await db
     .prepare(
-      `INSERT INTO events (id, title_ru, title_en, city_ru, city_en, start_date, end_date, approx_ru, approx_en, sort_key, status, url, start_time, end_time, kind, venue_ru, venue_en, suit)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO events (id, title_ru, title_en, city_ru, city_en, start_date, end_date, approx_ru, approx_en, sort_key, status, url, start_time, end_time, kind, venue_ru, venue_en, suit, parent_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(id, d.title_ru, d.title_en ?? null, d.city_ru, d.city_en ?? null, d.start_date ?? null, d.end_date ?? null,
       d.approx_ru ?? null, d.approx_en ?? null, d.sort_key ?? null, d.status ?? 'full', d.url ?? null,
       d.start_time ?? null, d.end_time ?? null, d.kind ?? null, d.venue_ru ?? null, d.venue_en ?? null,
-      SUITS.includes(d.status ?? 'full') ? (d.status ?? 'full') : null)
+      SUITS.includes(d.status ?? 'full') ? (d.status ?? 'full') : null, d.parent_id ?? null)
     .run();
   return id;
 }
 
-const EDITABLE = ['title_ru', 'title_en', 'city_ru', 'city_en', 'start_date', 'end_date', 'approx_ru', 'approx_en', 'sort_key', 'status', 'url', 'start_time', 'end_time', 'kind', 'venue_ru', 'venue_en', 'suit'] as const;
+const EDITABLE = ['title_ru', 'title_en', 'city_ru', 'city_en', 'start_date', 'end_date', 'approx_ru', 'approx_en', 'sort_key', 'status', 'url', 'start_time', 'end_time', 'kind', 'venue_ru', 'venue_en', 'suit', 'parent_id'] as const;
 
 export async function updateEvent(db: D1Database, id: string, patch: Partial<EventDraft>) {
   // «в чём был» запоминаем отдельно: когда статус станет «Был», статистика всё равно знает, фулл это или нет
@@ -177,10 +179,36 @@ export async function updateEvent(db: D1Database, id: string, patch: Partial<Eve
     .run();
 }
 
-export const deleteEvent = (db: D1Database, id: string) => db.prepare(`DELETE FROM events WHERE id = ?`).bind(id).run();
+/** Подивенты удалённого кона остаются отдельными ивентами (без своей даты - получают даты кона) */
+export const deleteEvent = (db: D1Database, id: string) =>
+  db.batch([
+    db.prepare(
+      `UPDATE events SET start_date = p.start_date, end_date = p.end_date, sort_key = p.sort_key, approx_ru = p.approx_ru, approx_en = p.approx_en
+       FROM (SELECT * FROM events WHERE id = ?1) AS p
+       WHERE events.parent_id = ?1 AND events.start_date IS NULL AND events.sort_key IS NULL`,
+    ).bind(id),
+    db.prepare(`UPDATE events SET parent_id = NULL WHERE parent_id = ?`).bind(id),
+    db.prepare(`DELETE FROM events WHERE id = ?`).bind(id),
+  ]);
+
+/** Список по порядку: за каждым коном сразу его подивенты, по времени */
+export function nested(all: EventRow[]): EventRow[] {
+  const at = (e: EventRow) => `${e.start_date ?? '9999'} ${e.start_time ?? ''}`;
+  const kids = (id: string) => all.filter((k) => k.parent_id === id).sort((a, b) => at(a).localeCompare(at(b)));
+  return all.filter((e) => !e.parent_id).flatMap((e) => [e, ...kids(e.id)]);
+}
+
+/**
+ * Что учитывать в «Сейчас»: коны и миты как есть, подивенты - только со временем
+ * («Кон · Танцы») и только если на сам кон иду. То же правило на сайте: src/lib/events.ts
+ */
+export function forNow(all: EventRow[]) {
+  const skipped = new Set(all.filter((e) => e.status === 'cant' || e.status === 'missed').map((e) => e.id));
+  return all.filter((e) => !e.parent_id || (e.start_time && !skipped.has(e.parent_id))).map(toNowEvent);
+}
 
 /** Ивенты в формате для расчёта «Сейчас» (src/lib/now-core.ts) */
-export const toNowEvent = (e: EventRow) => ({
+const toNowEvent = (e: EventRow) => ({
   title: { ru: e.title_ru, en: e.title_en ?? e.title_ru },
   start: e.start_date,
   end: e.end_date,

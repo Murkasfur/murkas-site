@@ -326,6 +326,13 @@ export function initUpload() {
       if (hint) hint.textContent = (multi ? hint.dataset.multi : hint.dataset.other) ?? '';
     };
     syncTaken(options().find((o) => o.getAttribute('aria-selected') === 'true'));
+    // ?upload=<id ивента>: ссылка «Загрузить фото» из админки, окно сразу с нужным ивентом
+    const want = new URLSearchParams(location.search).get('upload');
+    const wanted = want ? options().find((o) => o.dataset.value === want) : undefined;
+    if (wanted) {
+      choose(wanted);
+      queueMicrotask(() => open());
+    }
     btn.addEventListener('click', () => setOpen(menu.hidden));
     menu.addEventListener('click', (e) => {
       const li = (e.target as Element).closest<HTMLLIElement>('[role="option"]');

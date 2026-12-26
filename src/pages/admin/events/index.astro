@@ -6,7 +6,7 @@ import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import Icon from '../../../components/Icon.astro';
 import { handlePost, str, oneOf, torontoToday } from '../../../lib/admin/kit';
 import { STATUS_TONE, draftFromForm } from '../../../lib/admin/events';
-import { listEvents, getEvent, insertEvent, updateEvent, deleteEvent, STATUSES, KINDS } from '../../../../bot/src/events';
+import { listEvents, getEvent, insertEvent, updateEvent, deleteEvent, nested, dateText, STATUSES, KINDS } from '../../../../bot/src/events';
 
 export const prerender = false;
 
@@ -20,6 +20,7 @@ async function saveLooks(eventId: string, f: FormData) {
 const back = (id?: string) => {
   const u = new URL(Astro.url);
   u.searchParams.delete('new');
+  u.searchParams.delete('parent');
   if (id) u.searchParams.set('id', id);
   else u.searchParams.delete('id');
   return u.pathname + u.search;
@@ -27,13 +28,18 @@ const back = (id?: string) => {
 
 const res = await handlePost(Astro, {
   async save(f) {
-    const d = draftFromForm(f);
-    if (typeof d === 'string') return { ok: false, text: d };
     const id = str(f, 'id', 80);
+    const pid = str(f, 'parent_id', 80);
+    const parent = pid ? await getEvent(env.DB, pid) : null;
+    if (pid && (!parent || parent.parent_id || pid === id)) return { ok: false, text: 'Сюда вложить нельзя: выбери обычный ивент' };
+    if (parent && id && (await env.DB.prepare(`SELECT 1 FROM events WHERE parent_id = ? LIMIT 1`).bind(id).first()))
+      return { ok: false, text: 'У этого ивента есть свои подивенты, вложить его в другой нельзя' };
+    const d = draftFromForm(f, parent);
+    if (typeof d === 'string') return { ok: false, text: d };
     if (!id) {
       const newId = await insertEvent(env.DB, d);
       await saveLooks(newId, f);
-      return { text: 'Ивент добавлен, на сайте в течение минуты', to: back(newId) };
+      return { text: `${parent ? 'Подивент' : 'Ивент'} добавлен, на сайте в течение минуты`, to: back(newId) };
     }
     await updateEvent(env.DB, id, d);
     await saveLooks(id, f);
@@ -41,8 +47,9 @@ const res = await handlePost(Astro, {
   },
   async delete(f) {
     const id = str(f, 'id', 80);
+    const parent = id ? (await getEvent(env.DB, id))?.parent_id : null;
     if (id) await deleteEvent(env.DB, id);
-    return { text: 'Ивент удалён', to: back() };
+    return { text: parent ? 'Подивент удалён' : 'Ивент удалён', to: back(parent ?? undefined) };
   },
 });
 if (res) return res;
@@ -51,8 +58,11 @@ const today = torontoToday();
 const sp = Astro.url.searchParams;
 const tab = oneOf(sp.get('tab'), ['upcoming', 'past', 'all'] as const) ?? 'upcoming';
 const kind = oneOf(sp.get('kind'), KINDS.map((k) => k.key));
-const all = await listEvents(env.DB);
-type Ev = (typeof all)[number];
+const every = nested(await listEvents(env.DB));
+type Ev = (typeof every)[number];
+// в списке и счётчиках - только обычные ивенты, подивенты показываем под своим коном
+const all = every.filter((e) => !e.parent_id);
+const kidsOf = (id: string) => every.filter((e) => e.parent_id === id);
 const endOf = (e: Ev) => e.end_date ?? e.start_date ?? e.sort_key ?? '9999';
 const startOf = (e: Ev) => e.start_date ?? e.sort_key ?? '9999';
 let list = all.filter((e) => (tab === 'all' ? true : tab === 'past' ? endOf(e) < today : endOf(e) >= today));
@@ -62,6 +72,13 @@ const counts = { upcoming: all.filter((e) => endOf(e) >= today).length, past: al
 
 const isNew = sp.has('new');
 const sel: Ev | null = isNew ? null : ((sp.get('id') && (await getEvent(env.DB, sp.get('id')!))) as Ev | null) ?? list[0] ?? null;
+const parentId = isNew ? sp.get('parent') : sel?.parent_id;
+const parent = parentId ? (all.find((e) => e.id === parentId) ?? null) : null;
+const kids = sel && !sel.parent_id ? kidsOf(sel.id) : [];
+const { results: photoRows } = await env.DB.prepare(
+  `SELECT event_id, count(*) AS n FROM media WHERE kind = 'photo' AND status = 'published' AND event_id IS NOT NULL GROUP BY event_id`,
+).all<{ event_id: string; n: number }>();
+const photosOf = new Map(photoRows.map((r) => [r.event_id, r.n]));
 
 const MON = ['ЯНВ', 'ФЕВ', 'МАР', 'АПР', 'МАЙ', 'ИЮН', 'ИЮЛ', 'АВГ', 'СЕН', 'ОКТ', 'НОЯ', 'ДЕК'];
 const MONTH = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -95,25 +112,29 @@ const onSet = new Set(
   sel ? (await env.DB.prepare(`SELECT look_id FROM event_looks WHERE event_id = ?`).bind(sel.id).all<{ look_id: string }>()).results.map((r) => r.look_id) : [],
 );
 const show = sel || isNew;
-const approx = !!sel && !sel.start_date;
+const approx = !!sel && !sel.start_date && !sel.parent_id;
 const ddmmyyyy = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
 const datesVal = sel?.start_date
   ? `${ddmmyyyy(sel.start_date)}${sel.end_date ? ` - ${ddmmyyyy(sel.end_date)}` : ''}${sel.start_time ? ` ${sel.start_time}-${sel.end_time}` : ''}`
   : '';
+// подивент без своей даты живёт по датам кона
+const dated = sel && parent && !sel.start_date ? parent : sel;
 const inDays = (() => {
-  const s = sel ? startOf(sel) : null;
+  const s = dated ? startOf(dated) : null;
   if (!s || s === '9999') return '';
   const n = Math.round((Date.parse(s) - Date.parse(today)) / 864e5);
-  if (sel && endOf(sel) < today) return 'прошёл';
+  if (dated && endOf(dated) < today) return 'прошёл';
   return n <= 0 ? 'идёт сейчас' : n === 1 ? 'завтра' : `через ${n} дн.`;
 })();
-const past = !!sel && endOf(sel) < today;
+const started = !!dated && startOf(dated) <= today && !!dated.start_date;
+const past = !!dated ? endOf(dated) < today : !!parent && endOf(parent) < today;
 const statusChoices = STATUSES.filter((s) => (past ? ['went', 'missed'].includes(s.key) || s.key === sel?.status : !['went', 'missed'].includes(s.key)));
 const v = (k: keyof Ev) => ((sel?.[k] as string | null) ?? '');
 const link = (p: Record<string, string | null>) => {
   const u = new URLSearchParams(sp);
   u.delete('id');
   u.delete('new');
+  u.delete('parent');
   for (const [k, val] of Object.entries(p)) val == null ? u.delete(k) : u.set(k, val);
   return `?${u}`;
 };
@@ -136,6 +157,7 @@ const link = (p: Record<string, string | null>) => {
           <>
             <h3 class="adm-group-title">{g}</h3>
             {evs.map((e) => (
+              <>
               <a class:list={['adm-item', { 'is-selected': sel?.id === e.id }]} href={link({ id: e.id })} style="min-height:72px;padding-left:10px">
                 <span class="ev-badge">
                   <b>{badge(e)[0]}</b>
@@ -147,6 +169,15 @@ const link = (p: Record<string, string | null>) => {
                 </span>
                 <span class:list={['adm-pill', STATUS_TONE[e.status]]}>{STATUSES.find((s) => s.key === e.status)?.ru}</span>
               </a>
+              {kidsOf(e.id).map((c) => (
+                <a class:list={['adm-item ev-sub', { 'is-selected': sel?.id === c.id }]} href={link({ id: c.id })}>
+                  <span class="adm-row__main">
+                    <b>{c.title_ru}</b>
+                    <small>{[dateText(c), c.venue_ru, `${photosOf.get(c.id) ?? 0} фото`].filter(Boolean).join(' • ')}</small>
+                  </span>
+                </a>
+              ))}
+              </>
             ))}
           </>
         ))
@@ -160,30 +191,38 @@ const link = (p: Record<string, string | null>) => {
           <form method="post" class="adm-form">
             <input type="hidden" name="id" value={sel?.id ?? ''} />
             <div class="adm-card__head">
-              <h2>{sel ? sel.title_ru : 'Новый ивент'}</h2>
+              <h2>{sel ? sel.title_ru : parent ? 'Новый подивент' : 'Новый ивент'}</h2>
               {inDays && <span class="adm-sub">{inDays}</span>}
             </div>
             <label class="adm-field"><span>Название</span><input class="adm-input" name="title_ru" required maxlength="120" value={v('title_ru')} /></label>
-            <label class="adm-field"><span>Город</span><input class="adm-input" name="city_ru" required maxlength="120" value={v('city_ru')} /></label>
+            {!kids.length && (
+              <label class="adm-field"><span>Внутри ивента</span>
+                <select name="parent_id" data-parent>
+                  <option value="">Нет, это отдельный ивент</option>
+                  {[...all].reverse().filter((e) => e.id !== sel?.id).map((e) => <option value={e.id} selected={parent?.id === e.id}>{e.title_ru} • {dateText(e)}</option>)}
+                </select>
+              </label>
+            )}
+            <label class="adm-field" data-top><span>Город</span><input class="adm-input" name="city_ru" required maxlength="120" value={v('city_ru')} /></label>
             <label class="adm-field"><span>Место</span><input class="adm-input" name="venue_ru" maxlength="160" value={v('venue_ru')} placeholder="Необязательно" /></label>
             <label class="adm-field" data-show="exact">
               <span>Даты</span>
               <input class="adm-input" name="dates" maxlength="60" value={datesVal} placeholder="13.02.2027 - 15.02.2027" />
-              <small>Один день можно со временем: 20.12.2026 19:00-22:00</small>
+              <small>Один день можно со временем: 20.12.2026 19:00-22:00<span data-inside>. Пусто = в дни кона</span></small>
             </label>
             <div class="adm-fields" data-show="approx">
               <label class="adm-field"><span>Примерно когда</span><input class="adm-input" type="month" name="month" value={v('sort_key').slice(0, 7)} /></label>
               <label class="adm-field"><span>Подпись</span><input class="adm-input" name="approx_ru" maxlength="60" value={v('approx_ru')} placeholder="лето 2027" /></label>
             </div>
             <label class="adm-field"><span>Ссылка</span><input class="adm-input" name="url" maxlength="500" value={v('url')} placeholder="https://" /></label>
-            <label class="adm-toggle">
+            <label class="adm-toggle" data-top>
               <span>Дата уточняется (TBA)</span>
               <span class="adm-switch">
                 <input type="checkbox" name="mode" value="approx" checked={approx} data-tba />
                 <span class="adm-switch__track" />
               </span>
             </label>
-            <div class="ev-group">
+            <div class="ev-group" data-top>
               <span class="adm-sub">Тип</span>
               <div class="adm-chips">
                 {KINDS.map((k) => (
@@ -217,18 +256,41 @@ const link = (p: Record<string, string | null>) => {
                 {!looks.length && <span class="adm-sub">Образов пока нет</span>}
               </div>
             </div>
+            {sel && !sel.parent_id && (
+              <div class="ev-group">
+                <span class="adm-sub">Подивенты{kids.length ? ` • ${kids.length}` : ''}</span>
+                {kids.map((c) => (
+                  <a class="ev-kid" href={link({ id: c.id })}>
+                    <b>{c.title_ru}</b>
+                    <small>{dateText(c)} • {photosOf.get(c.id) ?? 0} фото</small>
+                  </a>
+                ))}
+                {!kids.length && <small class="adm-sub">Парад, танцы или мит внутри кона. У каждого будут свои фото</small>}
+                <a class="md-btn md-btn--outlined" href={link({ new: '', parent: sel.id })}><Icon name="add" size={20} />Добавить подивент</a>
+              </div>
+            )}
+            {sel && (
+              <div class="ev-group">
+                <span class="adm-sub">Фото • {photosOf.get(sel.id) ?? 0}</span>
+                <div class="adm-actions">
+                  {started && <a class="md-btn md-btn--outlined" href={`/ru/events?upload=${encodeURIComponent(sel.id)}`} target="_blank" rel="noopener"><Icon name="add_photo" size={20} />Загрузить</a>}
+                  {(photosOf.get(sel.id) ?? 0) > 0 && <a class="md-btn md-btn--outlined" href={`/admin/media?tab=photo&event=${encodeURIComponent(sel.id)}`}>{kids.length ? 'Разложить по подивентам' : 'Посмотреть'}</a>}
+                </div>
+                {!started && <small class="adm-sub">Загрузить можно будет, когда ивент начнётся</small>}
+              </div>
+            )}
             <details class="adm-more">
               <summary>Английские названия</summary>
               <div class="adm-form">
                 <label class="adm-field"><span>Title EN</span><input class="adm-input" name="title_en" maxlength="120" value={v('title_en')} placeholder="Пусто = как по-русски" /></label>
-                <label class="adm-field"><span>City EN</span><input class="adm-input" name="city_en" maxlength="120" value={v('city_en')} /></label>
+                <label class="adm-field" data-top><span>City EN</span><input class="adm-input" name="city_en" maxlength="120" value={v('city_en')} /></label>
                 <label class="adm-field"><span>Venue EN</span><input class="adm-input" name="venue_en" maxlength="160" value={v('venue_en')} /></label>
                 <label class="adm-field" data-show="approx"><span>Подпись EN</span><input class="adm-input" name="approx_en" maxlength="60" value={v('approx_en')} placeholder="summer 2027" /></label>
               </div>
             </details>
             <div class="adm-actions adm-actions--end">
               {sel && (
-                <button class="md-btn md-btn--text" name="_action" value="delete" formnovalidate data-confirm="Удалить ивент? Фото с него останутся, но без привязки.">
+                <button class="md-btn md-btn--text" name="_action" value="delete" formnovalidate data-confirm={`Удалить ${sel.parent_id ? 'подивент' : 'ивент'}? Фото с него останутся, но без привязки.${kids.length ? ' Подивенты станут отдельными ивентами.' : ''}`}>
                   Удалить
                 </button>
               )}
@@ -258,13 +320,27 @@ const link = (p: Record<string, string | null>) => {
   .ev-badge b { font: 500 16px/20px var(--font-plain); }
   .ev-badge small { font: 600 10px/14px var(--font-plain); letter-spacing: 0.3px; }
   .ev-group { display: grid; gap: 8px; }
+  .ev-group > .md-btn { justify-self: start; }
+  .ev-sub { margin-left: 32px; min-height: 56px; }
+  .ev-kid { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--md-outline-variant); border-radius: 12px; color: inherit; text-decoration: none; }
+  .ev-kid:hover { background: color-mix(in srgb, var(--md-on-surface) 6%, transparent); }
+  .ev-kid b { font: 500 14px/20px var(--font-plain); }
+  .ev-kid small { font: 400 12px/16px var(--font-plain); color: var(--md-on-surface-variant); }
 </style>
 
 <script>
   const sync = () => {
-    const approx = document.querySelector<HTMLInputElement>('[data-tba]')?.checked;
+    // подивент: город и тип - как у кона, поэтому эти поля прячем
+    const inside = !!document.querySelector<HTMLSelectElement>('[data-parent]')?.value;
+    document.querySelectorAll<HTMLElement>('[data-top]').forEach((el) => {
+      el.hidden = inside;
+      el.querySelectorAll<HTMLInputElement>('[name="city_ru"]').forEach((i) => (i.required = !inside));
+    });
+    document.querySelectorAll<HTMLElement>('[data-inside]').forEach((el) => (el.hidden = !inside));
+    const approx = !inside && document.querySelector<HTMLInputElement>('[data-tba]')?.checked;
     document.querySelectorAll<HTMLElement>('[data-show]').forEach((el) => (el.hidden = el.dataset.show !== (approx ? 'approx' : 'exact')));
   };
   document.querySelector('[data-tba]')?.addEventListener('change', sync);
+  document.querySelector('[data-parent]')?.addEventListener('change', sync);
   sync();
 </script>

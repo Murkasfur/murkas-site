@@ -22,6 +22,7 @@ export type EventRow = {
   venue_en: string | null;
   suit: Suit | null;
   photos: number | null;
+  parent_id: string | null;
 };
 
 const pair = (ru: string | null, en: string | null): L | undefined =>
@@ -45,7 +46,10 @@ export const rowToEvent = (r: EventRow): EventItem => ({
   suit: r.suit ?? undefined,
 });
 
-/** Все ивенты по дате + число опубликованных фото у каждого + до 3 превью */
+/**
+ * Все ивенты по дате + число опубликованных фото у каждого + до 3 превью.
+ * Подивенты лежат внутри родителя (children), в общий список не попадают.
+ */
 export async function listEvents(db: D1Database): Promise<EventItem[]> {
   const [events, looks, previews] = await db.batch([
     db.prepare(
@@ -84,8 +88,33 @@ export async function listEvents(db: D1Database): Promise<EventItem[]> {
     lookBy.set(x.event_id, [...(lookBy.get(x.event_id) ?? []), { ru, en }]);
   }
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' });
-  return (events.results as EventRow[]).map((r) => attended({ ...rowToEvent(r), previews: byEvent.get(r.id), looks: lookBy.get(r.id) }, today));
+  const rows = events.results as EventRow[];
+  const item = (r: EventRow): EventItem => ({ ...rowToEvent(r), previews: byEvent.get(r.id), looks: lookBy.get(r.id) });
+  const kids = new Map<string, EventRow[]>();
+  for (const r of rows) if (r.parent_id) kids.set(r.parent_id, [...(kids.get(r.parent_id) ?? []), r]);
+  return rows.filter((r) => !r.parent_id).map((r) => {
+    const parent = item(r);
+    const children = (kids.get(r.id) ?? []).map(item).sort(byTime).map((k) => attended(insideParent(k, parent), today));
+    return attended(children.length ? { ...parent, children } : parent, today);
+  });
 }
+
+/** Город всегда родительский, даты - тоже, если у подивента своих нет */
+const insideParent = (e: EventItem, p: EventItem): EventItem =>
+  e.start ? { ...e, city: p.city } : { ...e, city: p.city, start: p.start, end: p.end, approx: p.approx, sortKey: p.sortKey };
+// подивенты без своей даты - в конце программы
+const timeKey = (e: EventItem) => `${e.start ?? '9999'} ${e.startTime ?? ''}`;
+const byTime = (a: EventItem, b: EventItem) => timeKey(a).localeCompare(timeKey(b));
+
+/** Фото ивента вместе с подивентами */
+export const totalPhotos = (e: EventItem) => (e.photos ?? 0) + (e.children ?? []).reduce((n, c) => n + (c.photos ?? 0), 0);
+
+/**
+ * Плоский список для «Сейчас»: подивент со временем показывается как «Кон · Танцы».
+ * Без времени он ничего не добавляет к кону, а если на кон не иду - не иду и на подивенты.
+ */
+export const eventsForNow = (events: EventItem[]) =>
+  events.flatMap((e) => [e, ...(e.status === 'cant' || e.status === 'missed' ? [] : (e.children ?? []).filter((c) => c.startTime))]);
 
 const GOING = new Set(['full', 'partial', 'nosuit']);
 

@@ -8,7 +8,7 @@ import Icon from '../../../components/Icon.astro';
 import { handlePost, str, oneOf, size, loadSettings, patchSettings, saveSettings, dropImage } from '../../../lib/admin/kit';
 import { applyMedia, updateMeta, listMedia, pendingGroups, adminFileUrl, catList, CAT_RU, ART_RU, REASON_RU, type MediaAction, type MediaRow } from '../../../lib/admin/media';
 import { storageUsed, LIMITS } from '../../../lib/media-core';
-import { parseDay, parseUrl } from '../../../../bot/src/events';
+import { parseDay, parseUrl, getEvent, listEvents, nested } from '../../../../bot/src/events';
 
 export const prerender = false;
 
@@ -57,6 +57,16 @@ async function nextPending(row: MediaRow) {
 const res = await handlePost(Astro, {
   // массовые действия: заявка целиком или отмеченные галочками
   async bulk(f, arg) {
+    // «move:<id ивента>» - перенести отмеченные фото в ивент или подивент
+    const move = /^move:(.+)$/.exec(str(f, 'do', 100) ?? '')?.[1];
+    if (move && !arg) {
+      const list = ids(f).slice(0, 100);
+      if (!list.length) return { ok: false, text: 'Ничего не отмечено' };
+      const ev = await getEvent(env.DB, move);
+      if (!ev) return { ok: false, text: 'Такого ивента уже нет' };
+      await env.DB.batch(list.map((id) => env.DB.prepare(`UPDATE media SET event_id = ? WHERE id = ? AND kind = 'photo'`).bind(ev.id, id)));
+      return `Перенесло в «${ev.title_ru}»: ${list.length} шт.`;
+    }
     const action = oneOf(arg || str(f, 'do', 10), ACTIONS);
     const list = ids(f);
     if (!action) return { ok: false, text: 'Выбери действие' };
@@ -114,6 +124,8 @@ if (res) return res;
 // ---------- данные ----------
 const sp = Astro.url.searchParams;
 const tab = oneOf(sp.get('tab'), ['pending', 'photo', 'art', 'rejected'] as const) ?? 'pending';
+// ?event=<id>: только фото этого ивента (ссылка из карточки ивента)
+const evFilter = tab === 'photo' ? sp.get('event') : null;
 const page = Math.max(0, Number(sp.get('page') ?? 0) || 0);
 const [counts, used, settings] = await Promise.all([
   env.DB.prepare(
@@ -123,21 +135,29 @@ const [counts, used, settings] = await Promise.all([
   loadSettings(),
 ]);
 const groups = tab === 'pending' ? await pendingGroups() : [];
-const flat = tab === 'pending' ? null : await listMedia(tab === 'rejected' ? 'rejected' : 'published', tab === 'rejected' ? null : tab, page);
+const flat = tab === 'pending' ? null : await listMedia(tab === 'rejected' ? 'rejected' : 'published', tab === 'rejected' ? null : tab, page, evFilter);
 const visible: MediaRow[] = flat ? flat.rows : groups.flatMap((g) => g.rows);
 const selId = sp.get('id');
 const sel = (selId && ((await getRow(selId)) ?? null)) || visible[0] || null;
 const selGroup = sel ? groups.find((g) => g.rows.some((r) => r.id === sel.id)) : null;
 
-const [{ results: events }, { results: looks }] = await Promise.all([
-  env.DB.prepare(`SELECT id, title_ru, start_date, sort_key FROM events ORDER BY coalesce(start_date, sort_key) DESC`).all<{ id: string; title_ru: string; start_date: string | null; sort_key: string | null }>(),
+const [everyEvent, { results: looks }] = await Promise.all([
+  listEvents(env.DB),
   env.DB.prepare(`SELECT l.id, l.name_ru, c.name_ru AS char FROM looks l JOIN characters c ON c.id = l.character_id ORDER BY c.position, l.position`).all<{ id: string; name_ru: string; char: string }>(),
 ]);
-const evTitle = new Map(events.map((e) => [e.id, e.title_ru]));
+// свежие сверху, подивенты - сразу под своим коном
+const events = nested(everyEvent);
+const eventGroups = events.filter((e) => !e.parent_id).reverse().map((e) => [e, ...events.filter((k) => k.parent_id === e.id)]);
+const evOptions = eventGroups.flat().map((e) => ({ id: e.id, label: e.parent_id ? `↳ ${e.title_ru}` : `${e.title_ru} ${(e.start_date ?? e.sort_key ?? '').slice(0, 4)}` }));
+const evTitle = new Map(events.map((e) => [e.id, [events.find((p) => p.id === e.parent_id)?.title_ru, e.title_ru].filter(Boolean).join(' · ')]));
+// куда переносить: если открыт один кон - сначала он и его подивенты
+const near = eventGroups.find((g) => g.some((e) => e.id === evFilter))?.map((e) => e.id) ?? [];
+const moveFirst = near.find((id) => id !== evFilter);
+const moveOptions = [...evOptions.filter((o) => near.includes(o.id)), ...evOptions.filter((o) => !near.includes(o.id))];
 
 const qs = (p: Record<string, string | number | null>) => {
   const u = new URLSearchParams();
-  for (const [k, v] of Object.entries({ tab: tab === 'pending' ? null : tab, page: page || null, ...p })) if (v != null && v !== '' && v !== 0) u.set(k, String(v));
+  for (const [k, v] of Object.entries({ tab: tab === 'pending' ? null : tab, page: page || null, event: evFilter, ...p })) if (v != null && v !== '' && v !== 0) u.set(k, String(v));
   return `?${u}`;
 };
 const ago = (iso: string | null | undefined) => {
@@ -228,6 +248,12 @@ const inHome = sel && settings.home.some((x) => x?.id === sel.id);
               <label class="adm-check"><input type="checkbox" data-all /> <span class="adm-sub">Отметить все на странице</span></label>
               <span class="adm-sub">{flat.total} шт</span>
             </div>
+            {evFilter && (
+              <div class="adm-soft-box md-from">
+                <span>Фото с ивента «{evTitle.get(evFilter) ?? evFilter}». Отметь нужные и выбери внизу, куда перенести</span>
+                <a class="adm-link" href="?tab=photo">Все фото</a>
+              </div>
+            )}
             <div class="md-grid">
               {flat.rows.map((r) => (
                 <div class:list={['md-tile', { 'is-selected': sel?.id === r.id }]}>
@@ -260,6 +286,11 @@ const inHome = sel && settings.home.some((x) => x?.id === sel.id);
                 <option value="pending">Вернуть на проверку</option>
                 {tab === 'rejected' && <option value="publish">Всё-таки опубликовать</option>}
                 {tab === 'rejected' && <option value="delete">Удалить насовсем</option>}
+                {tab === 'photo' && (
+                  <optgroup label="Перенести в ивент">
+                    {moveOptions.map((e) => <option value={`move:${e.id}`} selected={e.id === moveFirst}>{e.label}</option>)}
+                  </optgroup>
+                )}
               </select>
               <button class="md-btn md-btn--filled md-btn--sm">Применить</button>
             </div>
@@ -304,7 +335,7 @@ const inHome = sel && settings.home.some((x) => x?.id === sel.id);
                 <label class="adm-field"><span>Ивент</span>
                   <select name="event_id">
                     <option value="">Без ивента</option>
-                    {events.map((e) => <option value={e.id} selected={sel.event_id === e.id}>{e.title_ru} {(e.start_date ?? e.sort_key ?? '').slice(0, 4)}</option>)}
+                    {evOptions.map((e) => <option value={e.id} selected={sel.event_id === e.id}>{e.label}</option>)}
                   </select>
                 </label>
               )}
@@ -386,6 +417,7 @@ const inHome = sel && settings.home.some((x) => x?.id === sel.id);
   .md-tile:has(.md-tile__pick input:checked) { outline: 3px solid var(--md-primary); outline-offset: -3px; }
   .md-preview { display: block; border-radius: 12px; overflow: hidden; background: var(--md-surface-container-high); }
   .md-preview img { display: block; width: 100%; max-height: 320px; object-fit: contain; }
+  .md-from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
   .md-group { display: grid; gap: 8px; }
   .md-decide { position: relative; }
   .md-reject { position: relative; }
