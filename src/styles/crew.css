@@ -103,7 +103,7 @@ html[lang='en'] .cr-st.is-tall .cr-st__tag::after { content: ' · TALL ↕'; }
 .cr-card {
   flex: 1 1 320px;
   position: sticky;
-  top: 96px;
+  top: calc(var(--topbar-h) + 16px);
   display: flex;
   flex-wrap: wrap;
   gap: 20px 24px;

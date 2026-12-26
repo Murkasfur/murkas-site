@@ -175,7 +175,7 @@ const when = (c: EventItem) => {
   .program__title { color: var(--md-on-surface-variant); }
   .program__title span { margin-left: 4px; font-weight: 400; font-size: 12px; }
   .program__list { margin: 0; padding: 0; list-style: none; }
-  .sub { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 16px; padding: 12px 0; scroll-margin-top: 96px; }
+  .sub { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 16px; padding: 12px 0; scroll-margin-top: calc(var(--topbar-h) + 24px); }
   .sub + .sub { border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 50%, transparent); }
   .sub__when { display: grid; justify-items: center; gap: 2px; text-align: center; color: var(--md-on-surface-variant); }
   .sub__big { font: 500 16px/22px var(--font-plain); color: var(--md-on-surface); }
