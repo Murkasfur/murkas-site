@@ -1,0 +1,40 @@
+---
+// Украшение на логотипе по сезону (новогодняя шапочка и т.п.). Ставится внутри .brand.
+import { currentSeason } from '../lib/backdrop';
+import { SEASON_BADGES } from '../data/season-badges';
+import { M3_SHAPES } from '../data/m3-shapes';
+
+const { theme } = await currentSeason(Astro.url);
+const fill = (c: string) => (c === 'white' ? '#fff' : `var(--md-${c})`);
+---
+
+{
+  theme && (
+    <svg class:list={['season-badge', `season-badge--${theme}`]} viewBox="0 0 100 100" aria-hidden="true">
+      {SEASON_BADGES[theme].map(([shape, color, x, y, w, h, deg]) => (
+        <path
+          d={M3_SHAPES[shape]}
+          transform={`translate(${x} ${y}) rotate(${deg}) scale(${w / 320} ${h / 320}) translate(-190 -190)`}
+          style={`fill:${fill(color)}`}
+          class={color === 'white' ? 'fur' : undefined}
+        />
+      ))}
+    </svg>
+  )
+}
+
+<style>
+  .season-badge {
+    position: absolute;
+    left: -7px;
+    top: -17px;
+    width: 28px;
+    height: 28px;
+    overflow: visible;
+    pointer-events: none;
+    transform: rotate(-16deg);
+  }
+  .season-badge--newyear { width: 30px; height: 30px; left: -13px; top: -16px; transform: rotate(-18deg); }
+  .fur { stroke: #9e99a3; stroke-width: 8; paint-order: stroke; }
+  :global([data-backdrop='off']) .season-badge { display: none; }
+</style>

@@ -4,32 +4,34 @@
 // Тему на сегодня выбирает src/lib/backdrop.ts, рисует src/scripts/backdrop.ts,
 // ручной выбор - в админке «Фон», у посетителя есть выключатель в настройках сайта.
 // Посмотреть любую тему: ?backdrop=halloween (и &paws=1 - как во время ивента).
-import { getBackdrop } from '../lib/backdrop';
-import { isTheme } from '../lib/backdrop-core';
+import { currentSeason } from '../lib/backdrop';
 import { M3_SHAPES } from '../data/m3-shapes';
 
-const now = await getBackdrop();
-const q = Astro.url.searchParams;
-const preview = q.get('backdrop');
-const theme = isTheme(preview) ? preview : now.theme;
-const paws = isTheme(preview) ? q.get('paws') === '1' : now.paws;
+const { theme, paws, density } = await currentSeason(Astro.url);
 // Гирлянда: фигуры кита по кругу
 const BULBS = 25;
-const KINDS = ['gem', 'circle', 'heart', 'sunny'] as const;
+const GARLANDS = {
+  newyear: ['gem', 'circle', 'heart', 'sunny'],
+  valentine: ['heart', 'heart', 'circle', 'heart'],
+  halloween: ['ghost', 'circle', 'softBurst', 'circle'],
+  canada: ['boom', 'circle', 'burst', 'circle'],
+  party: ['triangle', 'circle', 'diamond', 'square'],
+} as const;
+const kinds = theme && theme in GARLANDS ? GARLANDS[theme as keyof typeof GARLANDS] : null;
 ---
 
 {
   theme && (
     <div class="backdrop" aria-hidden="true">
-      <canvas data-backdrop-canvas data-season={theme} data-paws={paws ? '1' : undefined} data-density={now.density} />
+      <canvas data-backdrop-canvas data-season={theme} data-paws={paws ? '1' : undefined} data-density={density} />
     </div>
   )
 }
 {
-  theme === 'newyear' && (
+  kinds && (
     <div class="garland" aria-hidden="true">
       {Array.from({ length: BULBS }, (_, i) => (
-        <svg viewBox="0 0 380 380" style={`--i:${i}`}><path d={M3_SHAPES[KINDS[i % KINDS.length]]} /></svg>
+        <svg viewBox="0 0 380 380" style={`--i:${i}`}><path d={M3_SHAPES[kinds[i % kinds.length]]} /></svg>
       ))}
     </div>
   )

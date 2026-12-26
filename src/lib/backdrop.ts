@@ -1,3 +1,4 @@
+import { isTheme } from './backdrop-core';
 // Сезонный фон на стороне сайта: настройки из KV + важные даты и идущий ивент из D1.
 import { env } from 'cloudflare:workers';
 import { toronto } from './now-core';
@@ -36,4 +37,12 @@ export async function getBackdrop(): Promise<Backdrop> {
     console.error('getBackdrop failed', err);
     return { theme: resolveTheme(today, mergeBackdrop(null), []), paws: false, density: 'mid' };
   }
+}
+
+/** Тема этой страницы: сегодняшняя или та, что смотрят через ?backdrop=halloween (&paws=1) */
+export async function currentSeason(url: URL) {
+  const now = await getBackdrop();
+  const preview = url.searchParams.get('backdrop');
+  if (!isTheme(preview)) return now;
+  return { ...now, theme: preview, paws: url.searchParams.get('paws') === '1' };
 }

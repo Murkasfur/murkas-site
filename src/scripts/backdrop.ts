@@ -9,8 +9,8 @@ import type { BackdropTheme, Density } from '../lib/backdrop-core';
 // Роли цвета: [светлая тема, тёмная тема]. Те же, что в макете
 const ROLES = {
   neutral: ['surface-container-high', 'surface-container-high'],
-  pink: ['primary-fixed', 'on-primary-fixed'],
-  lime: ['tertiary-fixed', 'on-tertiary-fixed'],
+  pink: ['primary-fixed', 'on-primary-fixed-variant'],
+  lime: ['tertiary-fixed', 'on-tertiary-fixed-variant'],
   frost: ['outline-variant', 'primary-fixed'],
   ice: ['surface-dim', 'outline'],
   blush: ['primary-fixed-dim', 'on-primary-fixed-variant'],
@@ -50,7 +50,7 @@ const SNOW_CLOVER = { shape: 'clover8', role: 'blush', size: [14, 28], speed: [1
 
 const THEMES: Record<BackdropTheme, Theme> = {
   newyear: {
-    big: [['cookie12', 'softBurst', 'neutral'], ['softBurst', 'cookie9', 'pink'], ['circle', 'clover8', 'neutral']],
+    big: [['cookie12', 'softBurst', 'pink'], ['softBurst', 'cookie9', 'lime'], ['circle', 'clover8', 'blush']],
     small: [
       { ...SNOWFLAKE, share: 0.45 },
       { ...SNOW_DOT, share: 0.35 },
@@ -59,11 +59,11 @@ const THEMES: Record<BackdropTheme, Theme> = {
     ],
   },
   winter: {
-    big: [['clover8', 'cookie12', 'neutral'], ['cookie12', 'softBurst', 'neutral'], ['circle', 'cookie9', 'pink']],
+    big: [['clover8', 'cookie12', 'pink'], ['cookie12', 'softBurst', 'lime'], ['circle', 'cookie9', 'blush']],
     small: [{ ...SNOWFLAKE, share: 0.5 }, { ...SNOW_DOT, share: 0.4 }, { ...SNOW_CLOVER, share: 0.12 }],
   },
   spring: {
-    big: [['flower', 'clover8', 'pink'], ['clover8', 'flower', 'lime'], ['clover4', 'puffyDiamond', 'neutral']],
+    big: [['flower', 'clover8', 'pink'], ['clover8', 'flower', 'lime'], ['clover4', 'puffyDiamond', 'blush']],
     small: [
       { shape: 'flower', role: 'blush', share: 0.4, size: [18, 36], speed: [16, 34], sway: 40, spin: 0.35 },
       { shape: 'oval', role: 'blush', share: 0.25, size: [10, 20], speed: [20, 42], sway: 46, spin: 0.6 },
@@ -71,7 +71,7 @@ const THEMES: Record<BackdropTheme, Theme> = {
     ],
   },
   summer: {
-    big: [['verySunny', 'sunny', 'lime'], ['sunny', 'verySunny', 'neutral'], ['semicircle', 'circle', 'pink']],
+    big: [['verySunny', 'sunny', 'pink'], ['sunny', 'verySunny', 'lime'], ['semicircle', 'circle', 'blush']],
     small: [
       { shape: 'slice', role: 'red', share: 0.25, size: [24, 42], speed: [14, 28], sway: 26, spin: 0.2 },
       { shape: 'oval', role: 'ink', share: 0.28, size: [8, 14], speed: [18, 36], sway: 20, spin: 0.4 },
@@ -79,7 +79,7 @@ const THEMES: Record<BackdropTheme, Theme> = {
     ],
   },
   autumn: {
-    big: [['fan', 'gem', 'neutral'], ['cookie7', 'puffyDiamond', 'pink'], ['oval', 'pill', 'lime']],
+    big: [['fan', 'gem', 'pink'], ['cookie7', 'puffyDiamond', 'lime'], ['oval', 'pill', 'blush']],
     small: [
       { shape: 'fan', role: 'red', share: 0.25, size: [16, 32], speed: [20, 42], sway: 54, spin: 0.5 },
       { shape: 'fan', role: 'blush', share: 0.25, size: [16, 30], speed: [18, 38], sway: 50, spin: 0.45 },
@@ -87,14 +87,14 @@ const THEMES: Record<BackdropTheme, Theme> = {
     ],
   },
   valentine: {
-    big: [['puffy', 'puffyDiamond', 'neutral'], ['heart', 'heart', 'pink'], ['circle', 'clover4', 'neutral']],
+    big: [['puffy', 'puffyDiamond', 'pink'], ['heart', 'heart', 'lime'], ['circle', 'clover4', 'blush']],
     small: [
       { shape: 'heart', role: 'red', share: 0.3, size: [14, 32], speed: [-34, -14], sway: 24 },
       { shape: 'heart', role: 'blush', share: 0.42, size: [14, 34], speed: [-30, -12], sway: 28 },
     ],
   },
   halloween: {
-    big: [['ghost', 'ghost', 'neutral'], ['boom', 'burst', 'pink'], ['softBoom', 'softBurst', 'neutral']],
+    big: [['ghost', 'ghost', 'pink'], ['boom', 'burst', 'lime'], ['softBoom', 'softBurst', 'blush']],
     small: [
       { shape: 'ghostFace', role: 'ink', share: 0.32, size: [22, 44], speed: [-30, -12], sway: 34 },
       { shape: 'softBurst', role: 'red', share: 0.16, size: [14, 28], speed: [-22, -8], sway: 20, spin: 0.3 },
@@ -102,7 +102,7 @@ const THEMES: Record<BackdropTheme, Theme> = {
     ],
   },
   canada: {
-    big: [['boom', 'burst', 'pink'], ['burst', 'softBurst', 'neutral'], ['circle', 'cookie12', 'pink']],
+    big: [['boom', 'burst', 'pink'], ['burst', 'softBurst', 'lime'], ['circle', 'cookie12', 'blush']],
     small: [
       { shape: 'boom', role: 'red', share: 0.28, size: [20, 40], speed: [16, 34], sway: 26, spin: 0.35 },
       { shape: 'burst', role: 'blush', share: 0.28, size: [18, 34], speed: [16, 34], sway: 26, spin: 0.3 },
@@ -110,7 +110,7 @@ const THEMES: Record<BackdropTheme, Theme> = {
     ],
   },
   party: {
-    big: [['pill', 'oval', 'lime'], ['puffyDiamond', 'clover4', 'pink'], ['triangle', 'circle', 'neutral']],
+    big: [['pill', 'oval', 'pink'], ['puffyDiamond', 'clover4', 'lime'], ['triangle', 'circle', 'blush']],
     small: (
       [['pill', 'green'], ['triangle', 'red'], ['diamond', 'limeSmall'], ['semicircle', 'blush'], ['square', 'red']] as [M3Shape, Role][]
     ).map(([shape, role]) => ({ shape, role, share: 0.18, size: [14, 28], speed: [30, 66], sway: 28, spin: 0.9 })),
@@ -185,12 +185,15 @@ function profile(shape: M3Shape) {
 
 /** Пружина M3 Expressive: быстро разгоняется, чуть проскакивает и успокаивается */
 const spring = (s: number) => (s <= 0 ? 0 : s >= 2 ? 1 : 1 - Math.exp(-5 * s) * (Math.cos(4.4 * s) + 1.136 * Math.sin(4.4 * s)));
-const HOLD = 9; // с между превращениями
+const HOLD = 6; // с между превращениями
+const SCALE = 1.3; // насколько мелкие фигуры крупнее базовых размеров
 
 const PLACES = [
   { x: 0.02, y: 0.1, k: 1, turn: 150 },
   { x: 0.97, y: 0.86, k: 1.2, turn: -190 },
   { x: 0.36, y: 1.03, k: 0.7, turn: 130 },
+  { x: 1.0, y: 0.08, k: 0.62, turn: -120 },
+  { x: -0.01, y: 0.66, k: 0.5, turn: 100 },
 ];
 /** Эти фигуры не вращаем, а чуть покачиваем: вверх ногами они не читаются */
 const UPRIGHT = new Set<Small>(['heart', 'ghost', 'ghostFace', 'paw']);
@@ -233,14 +236,14 @@ export function startBackdrop(canvas: HTMLCanvasElement) {
     const color = (role: string) => css.getPropertyValue(`--md-${role}`).trim();
     const dark = root.dataset.mode === 'dark' ? 1 : 0;
     bigColors = theme.big.map(([, , role]) => color(ROLES[role][dark]));
-    const total = Math.min(90, Math.max(24, (W * H) / 17000)) * density;
+    const total = Math.min(130, Math.max(34, (W * H) / 11000)) * density;
     const rnd = random();
     parts = layers.flatMap((layer) => {
-      const img = sprite(layer.shape, layer.role, layer.size[1] * dpr, color, dark);
+      const img = sprite(layer.shape, layer.role, layer.size[1] * SCALE * dpr, color, dark);
       return Array.from({ length: Math.max(1, Math.round(total * layer.share)) }, () => {
         const depth = rnd(); // 0 - далеко (мелкие и медленные), 1 - близко
         const mix = ([a, b]: [number, number]) => a + (b - a) * depth;
-        return { layer, img, size: mix(layer.size), x: rnd(), y: rnd(), v: mix(layer.speed), phase: rnd() * 6.283, depth };
+        return { layer, img, size: mix(layer.size) * SCALE, x: rnd(), y: rnd(), v: mix(layer.speed), phase: rnd() * 6.283, depth };
       });
     });
   }
@@ -248,9 +251,9 @@ export function startBackdrop(canvas: HTMLCanvasElement) {
   const wrap = (v: number, max: number) => ((v % max) + max) % max;
 
   function drawBig(t: number, scroll: number) {
-    const base = Math.min(520, 170 + W * 0.18);
-    theme.big.forEach(([from, to], i) => {
-      const place = PLACES[i];
+    const base = Math.min(700, 230 + W * 0.25);
+    PLACES.forEach((place, i) => {
+      const [from, to] = theme.big[i % theme.big.length];
       // фигуры меняются по очереди, а не все разом
       const clock = t / HOLD + i / 3;
       const n = Math.floor(clock);
@@ -267,7 +270,7 @@ export function startBackdrop(canvas: HTMLCanvasElement) {
         g!.lineTo(cx + Math.cos(th) * rad, cy + Math.sin(th) * rad);
       }
       g!.closePath();
-      g!.fillStyle = bigColors[i];
+      g!.fillStyle = bigColors[i % bigColors.length];
       g!.fill();
     });
   }
