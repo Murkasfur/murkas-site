@@ -1,0 +1,269 @@
+---
+// Визитка для ивентов: murkas.net/go. Открывается по QR с бейджа, поэтому один экран,
+// крупные кнопки и ничего лишнего. Короткие ссылки /go/<id> живут рядом в [id].ts.
+import '@fontsource-variable/rubik';
+import '../../styles/theme.css';
+import '../../styles/ui.css';
+import qrcode from 'qrcode-generator';
+import Icon from '../../components/Icon.astro';
+import ThemeInit from '../../components/ThemeInit.astro';
+import Cursor from '../../components/Cursor.astro';
+import Hits from '../../components/Hits.astro';
+import Placeholder from '../../components/Placeholder.astro';
+import { useTranslations, localizePath, type UiKey } from '../../i18n/ui';
+import { loc } from '../../data/mock';
+import { getEvents } from '../../lib/data';
+import { eventFormat } from '../../lib/event-format';
+import { getSocials } from '../../lib/socials';
+import { defaultSettings } from '../../lib/settings-core';
+import { CARD_URL, cardEvent, cardLang } from '../../lib/card';
+
+// На portfolio.murkas.net этот адрес тоже открывается - отправляем на основной сайт
+if (Astro.url.hostname.startsWith('portfolio.')) return Astro.redirect(CARD_URL, 302);
+
+const lang = cardLang(Astro.url, Astro.request);
+// Язык зависит от телефона, поэтому общий кэш страницы не годится
+Astro.response.headers.set('Cache-Control', 'private, no-cache');
+Astro.response.headers.set('Vary', 'Accept-Language');
+
+const t = useTranslations(lang);
+const f = eventFormat(lang);
+const settings = Astro.locals.settings ?? defaultSettings();
+const [events, socials] = await Promise.all([getEvents(), getSocials()]);
+
+// Главная кнопка - Telegram, а если его убрали из соцсетей - первая ссылка из списка
+const main = socials.find((s) => s.icon === 'telegram' && s.href) ?? socials.find((s) => s.href);
+const rest = socials.filter((s) => s !== main && s.place === 'home');
+const cols = rest.length < 4 ? Math.max(rest.length, 1) : rest.length === 5 || rest.length === 6 || rest.length === 9 ? 3 : 4;
+
+const near = cardEvent(events);
+const ev = near?.event;
+const when = near && (near.days === null ? null : near.days === 0 ? t('home.todayEv') : near.days === 1 ? t('home.tomorrow') : t('home.inDays').replace('{n}', String(near.days)));
+const place = ev && [f.range(ev), ev.startTime, loc(ev.venue, lang) || loc(ev.city, lang)].filter(Boolean).join(' · ');
+const wear = ev && (ev.looks?.length ? ev.looks.map((l) => loc(l, lang)).join(', ') : t(`status.${ev.status}` as UiKey));
+
+const q = qrcode(0, 'M');
+q.addData(CARD_URL);
+q.make();
+const qr = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+const other = lang === 'ru' ? 'en' : 'ru';
+const title = `${t('home.name')} · Murkas`;
+---
+
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="robots" content="noindex" />
+    <meta name="description" content={t('go.desc')} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={t('go.desc')} />
+    <meta property="og:url" content={CARD_URL} />
+    {settings.hero && <meta property="og:image" content={`https://murkas.net/media/${settings.hero}?w=800`} />}
+    <title>{title}</title>
+    <ThemeInit />
+  </head>
+  <body>
+    {
+      settings.maintenance ? (
+        <main class="go"><Placeholder lang={lang} kind="maint" /></main>
+      ) : (
+        <main class="go">
+          <header class="top">
+            <a class="md-title-large top__brand" href={localizePath('/', lang)}>Murkas</a>
+            <a class="top__lang md-label-large" href={`/go?lang=${other}`} hreflang={other} lang={other} aria-label={other === 'en' ? 'English' : 'Русский'}>{other.toUpperCase()}</a>
+            <button type="button" class="icon-btn" data-open-qr aria-label={t('go.qr')}><Icon name="qr_code" /></button>
+          </header>
+
+          <section class="hero">
+            <div class="hero__head">
+              <div class="hero__avatar" aria-hidden="true">
+                {settings.hero && <img src={`/media/${settings.hero}?w=400`} alt="" width="96" height="96" onerror="this.remove()" />}
+              </div>
+              <div>
+                <p class="hero__line">{t('home.hello')}</p>
+                <h1 class="hero__name">{t('home.name')}</h1>
+                <p class="hero__line">{t('home.about1')}</p>
+              </div>
+            </div>
+            {main && (
+              <a class="btn btn--filled" href={main.href} target="_blank" rel="noopener me">
+                <Icon name={main.icon} size={20} />{t('go.write').replace('{name}', main.label)}
+              </a>
+            )}
+            <a class="btn btn--outlined" href={`/go/contact.vcf?lang=${lang}`}>
+              <Icon name="download" size={20} />{t('go.save')}
+            </a>
+          </section>
+
+          {
+            rest.length > 0 && (
+              <section class="box">
+                <h2 class="md-title-small">{t('home.socials')}</h2>
+                <div class="grid" style={`--cols: ${cols}`}>
+                  {rest.map((s) =>
+                    s.copy ? (
+                      <button type="button" class="tile" data-copy={s.copy} data-done={t('go.copied').replace('{name}', s.label).replace('{nick}', s.copy)} aria-label={`${s.label}: ${s.copy} - ${t('home.copyNick')}`}>
+                        <Icon name={s.icon} /><span class="md-label-medium">{s.label}</span>
+                      </button>
+                    ) : (
+                      <a class="tile" href={s.href} target="_blank" rel="noopener me">
+                        <Icon name={s.icon} /><span class="md-label-medium">{s.label}</span>
+                      </a>
+                    ),
+                  )}
+                </div>
+              </section>
+            )
+          }
+
+          {
+            ev && (
+              <section class="box">
+                <div class="box__head">
+                  <h2 class="md-title-small box__title"><Icon name="event" size={20} />{t('home.meet')}</h2>
+                  <a class="box__all md-label-large muted" href={localizePath('/events', lang)}>{t('home.allShort')}<Icon name="arrow_outward" size={16} /></a>
+                </div>
+                <div class="meet">
+                  {when && <p class="md-label-medium muted">{when}</p>}
+                  <p class="md-title-large">{loc(ev.title, lang)}</p>
+                  <p class="md-body-medium muted">{place}</p>
+                  <span class="meet__wear md-label-medium">{wear}</span>
+                </div>
+              </section>
+            )
+          }
+
+          <a class="site md-label-large" href={localizePath('/', lang)}>{t('go.site')}</a>
+        </main>
+      )
+    }
+
+    <dialog class="dialog" id="go-qr" aria-labelledby="go-qr-title">
+      <div class="dialog__inner">
+        <div class="dialog__head">
+          <h2 id="go-qr-title" class="md-title-large">murkas.net/go</h2>
+          <button type="button" class="icon-btn" data-close aria-label={t('common.close')}><Icon name="close" /></button>
+        </div>
+        <div class="qr" set:html={qr} />
+        <p class="md-body-medium muted qr__hint">{t('go.qrHint')}</p>
+      </div>
+    </dialog>
+    <Cursor />
+    <Hits />
+  </body>
+</html>
+
+<script>
+  import { openDialog, bindDialog } from '../../scripts/dialog';
+  import { showSnackbar } from '../../scripts/snackbar';
+  const d = document.getElementById('go-qr') as HTMLDialogElement | null;
+  bindDialog(d);
+  document.querySelector('[data-open-qr]')?.addEventListener('click', () => d && openDialog(d));
+
+  // Discord: ника по ссылке не открыть - копируем его
+  document.querySelectorAll<HTMLElement>('[data-copy]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy!);
+        showSnackbar(b.dataset.done!);
+      } catch {
+        showSnackbar(b.dataset.copy!);
+      }
+    }),
+  );
+</script>
+
+<style>
+  .go {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(440px, 100%);
+    min-height: 100dvh;
+    margin-inline: auto;
+    padding: calc(4px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  p, h1, h2 { margin: 0; }
+  .top { display: flex; align-items: center; gap: 4px; min-height: 48px; }
+  .top__brand { margin-right: auto; color: inherit; text-decoration: none; }
+  .top__lang { display: grid; place-items: center; min-width: 44px; height: 44px; border-radius: 22px; color: var(--md-on-surface-variant); text-decoration: none; }
+  .top__lang:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+
+  .hero {
+    display: grid;
+    gap: 8px;
+    padding: 16px;
+    border: 4px solid var(--md-on-secondary-fixed);
+    border-radius: 32px;
+    background: var(--md-secondary);
+    color: var(--md-on-secondary);
+  }
+  .hero__head { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 16px; margin-bottom: 8px; }
+  .hero__avatar { width: 96px; height: 96px; overflow: hidden; border-radius: 50%; background: var(--md-secondary-container); }
+  .hero__avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .hero__line { font: 400 15px/20px var(--font-plain); }
+  .hero__name { font: 700 40px/46px var(--font-brand); letter-spacing: -0.5px; color: var(--md-tertiary-fixed); }
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 8px 16px;
+    border-radius: 24px;
+    font: 500 16px/22px var(--font-plain);
+    text-align: center;
+    text-decoration: none;
+  }
+  .btn--filled { background: var(--md-primary); color: var(--md-on-primary); }
+  .btn--filled:hover { filter: brightness(1.08); }
+  .btn--outlined { border: 1.5px solid currentColor; color: inherit; }
+  .btn--outlined:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+  .btn:focus-visible { outline: 3px solid var(--md-tertiary-fixed); outline-offset: 2px; }
+
+  /* тёмная тема - как карточка «Привет, это» на главной */
+  :global(html[data-mode='dark']) .hero { background: var(--md-on-secondary-fixed); border-color: color-mix(in srgb, var(--md-secondary) 45%, transparent); color: var(--md-on-surface); }
+  :global(html[data-mode='dark']) .hero__avatar { background: color-mix(in srgb, var(--md-secondary) 22%, transparent); }
+  :global(html[data-mode='dark']) .btn--outlined { border-color: var(--md-outline); }
+
+  .box { display: grid; gap: 12px; padding: 16px; border: 3px solid var(--md-outline-variant); border-radius: 32px; background: var(--md-surface-container-lowest); }
+  .box__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .box__title, .box__all { display: inline-flex; align-items: center; gap: 6px; }
+  /* зона нажатия больше самой надписи */
+  .box__all { margin: -12px -8px; padding: 12px 8px; text-decoration: none; }
+  /* неполный последний ряд растягивается, чтобы в сетке не было дырки */
+  .grid { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tile {
+    flex: 1 1 calc((100% - (var(--cols) - 1) * 8px) / var(--cols) - 1px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 68px;
+    padding: 8px 2px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--md-surface-container);
+    color: var(--md-on-surface-variant);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .tile:hover { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .top__lang:focus-visible, .top__brand:focus-visible, .tile:focus-visible, .box__all:focus-visible, .site:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
+  .meet { display: grid; gap: 4px; justify-items: start; }
+  .meet__wear { margin-top: 4px; padding: 4px 10px; border-radius: 14px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .site { align-self: center; padding: 12px 16px; border-radius: 999px; color: var(--md-on-surface); text-decoration: none; }
+  .site:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
+
+  /* QR всегда чёрный на белом: в тёмной теме камеры иначе его не читают */
+  .qr { padding: 20px; border-radius: 20px; background: #fff; }
+  .qr :global(svg) { display: block; width: 100%; height: auto; }
+  .qr__hint { text-align: center; }
+</style>
