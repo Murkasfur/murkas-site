@@ -27,7 +27,12 @@ export type Photo = {
   figma?: string;
 };
 
-export type Metric = { value: string; label: L };
+export type Metric = {
+  value: string;
+  label: L;
+  /** 'projects' - вместо value показывается число проектов на сайте */
+  count?: 'projects';
+};
 
 export type Project = {
   slug: string;
@@ -111,7 +116,7 @@ export const profile = {
   stats: [
     { value: '3 yrs', label: { en: 'designing in Figma', ru: 'дизайню в Figma' } },
     { value: '10k+', label: { en: 'lines of code shipped', ru: 'строк кода в проде' } },
-    { value: '4', label: { en: 'projects end to end', ru: 'проекта целиком' } },
+    { value: '', count: 'projects', label: { en: 'projects end to end', ru: 'проекта целиком' } },
   ] as Metric[],
   facts: [
     { label: { en: 'Based in', ru: 'Где' }, value: { en: 'Toronto, Canada · open to remote', ru: 'Торонто, Канада · можно удалённо' } },
