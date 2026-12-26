@@ -35,6 +35,7 @@ const T = {
     running: 'ЛЕНТА ЕДЕТ',
     stopped: 'ЛЕНТА СТОИТ',
     stop: 'Остановить ленту',
+    gifts: 'Хочешь что-нибудь подарить? Вот вишлист подарков',
     lost: 'Не нашли свою мечту на ленте? Обратитесь в службу розыска багажа. Шутка, просто она ещё летит.',
     credits: 'Фото: Silver Dovelet, Toronto Pearson T3 (CC BY-SA 4.0), Wikimedia Commons',
     keyTitle: 'Ключ для правки',
@@ -87,6 +88,7 @@ const T = {
     running: 'BELT RUNNING',
     stopped: 'BELT STOPPED',
     stop: 'Stop the belt',
+    gifts: 'Want to give me something? Here is the gift wishlist',
     lost: "Can't find your dream on the belt? Contact lost baggage. Just kidding, it's still in the air.",
     credits: 'Photo: Silver Dovelet, Toronto Pearson T3 (CC BY-SA 4.0), Wikimedia Commons',
     keyTitle: 'Key for editing',
@@ -183,6 +185,7 @@ const payload = JSON.stringify({ lang: wl, items, strings }).replace(/</g, '\\u0
     </div>
 
     <p class="md-body-small muted wl-lost">{T.lost}</p>
+    <p class="md-body-medium wl-lost"><a href={localizePath('/gifts', lang)}>{T.gifts}</a></p>
   </div>
 
   <dialog class="dialog" id="wl-key-dialog">
