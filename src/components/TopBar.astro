@@ -94,7 +94,8 @@ const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'ar
 </script>
 
 <style>
-  .topbar-wrap { padding-top: 40px; }
+  /* Панель всегда на экране: при прокрутке прилипает к верху (высота - --topbar-h в ui.css) */
+  .topbar-wrap { position: sticky; top: -32px; z-index: 30; padding-top: 40px; }
   .topbar {
     position: relative;
     display: grid;
@@ -106,6 +107,7 @@ const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'ar
     border: 1px solid var(--md-outline-variant);
     border-radius: 20px;
     background: var(--md-surface-container-lowest);
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.06);
   }
   .brand { justify-self: start; text-decoration: none; color: var(--md-on-surface); }
   .menu {
@@ -166,8 +168,9 @@ const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'ar
 
   /* Телефон: шапка как M3 App bar, меню - шторка снизу (макет «Главная · Mobile · Меню») */
   @media (max-width: 600px) {
-    .topbar-wrap { padding-top: 8px; }
-    .topbar { grid-template-columns: auto 1fr auto; gap: 4px; min-height: 56px; padding: 4px 0; border: 0; border-radius: 0; background: none; }
+    /* на телефоне у шапки нет рамки, поэтому под ней нужна заливка */
+    .topbar-wrap { top: 0; padding-top: 8px; background: var(--md-surface); }
+    .topbar { grid-template-columns: auto 1fr auto; gap: 4px; min-height: 56px; padding: 4px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
     .brand { font-size: 22px; }
     .menu-toggle--lead { display: inline-grid; margin-left: -8px; }
     .menu-toggle--tail { display: none; }
@@ -196,7 +199,7 @@ const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'ar
     .menu-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 950; background: rgb(0 0 0 / 0.4); animation: fade-in 0.2s; }
     :global(html.menu-open) { overflow: hidden; }
     /* шапка - отдельный слой (view-transition), поднимаем её над страницей, пока открыта шторка */
-    :global(html.menu-open) .topbar-wrap { position: relative; z-index: 1000; }
+    :global(html.menu-open) .topbar-wrap { z-index: 1000; }
   }
   @keyframes sheet-in { from { transform: translateY(100%); } }
   @keyframes fade-in { from { opacity: 0; } }

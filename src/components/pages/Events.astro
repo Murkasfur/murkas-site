@@ -364,7 +364,7 @@ const suitTotal = suits.reduce((a, x) => a + x.n, 0);
   .month[hidden] { display: none; }
   .month__title { color: var(--md-on-surface-variant); }
 
-  .sidebar { display: grid; gap: 24px; position: sticky; top: 24px; }
+  .sidebar { display: grid; gap: 24px; position: sticky; top: calc(var(--topbar-h) + 12px); }
 
   .next {
     display: grid;

@@ -80,7 +80,7 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
 
 <style is:global>
   .gb-muted { color: var(--md-on-surface-variant); }
-  .gb { display: grid; gap: 16px; scroll-margin-top: 24px; }
+  .gb { display: grid; gap: 16px; scroll-margin-top: calc(var(--topbar-h) + 16px); }
   .gb__intro { display: grid; gap: 4px; }
   .gb__intro h2, .gb__intro p { margin: 0; }
   .gb__cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; align-items: start; }
@@ -112,7 +112,7 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
   .gb-error { margin: 0; color: var(--md-error); }
   .gb-error[hidden] { display: none; }
 
-  .gb-entry { display: grid; gap: 12px; scroll-margin-top: 24px; }
+  .gb-entry { display: grid; gap: 12px; scroll-margin-top: calc(var(--topbar-h) + 16px); }
   .gb-entry:target { border-color: var(--md-primary); }
   .gb-entry.is-new { animation: gb-in 0.4s var(--ease); }
   @keyframes gb-in { from { opacity: 0; transform: translateY(-12px); } }
