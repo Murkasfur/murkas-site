@@ -1,0 +1,609 @@
+/* Главная портфолио: арбуз пополам, фото слева и код справа.
+   Палитра одна для обеих тем - это цвета арбузных токенов M3 (Primary, Tertiary Fixed и др.). */
+@import '@fontsource-variable/unbounded';
+@import '@fontsource/jetbrains-mono/800.css';
+
+html:has(.pfh) { scroll-padding-top: 0; }
+body.pf:has(.pfh) { background: #fcf9f6; overflow-x: clip; }
+.pfh, .pfh * { box-sizing: border-box; min-width: 0; }
+.pfh {
+  --pink: #ffb2b7; --wine: #40000d; --red: #ba0037; --lime: #c4f267; --moss: #141f00;
+  --green: #006b24; --black: #0e0e0d; --paper: #fcf9f6; --ink: #1b1c1a;
+  --pad: clamp(16px, 3vw, 44px);
+  --display: 'Unbounded Variable', 'Rubik Variable', sans-serif;
+  --mono: 'JetBrains Mono', monospace;
+  background: var(--paper); color: var(--ink);
+  font: 500 18px/1.45 var(--font-plain);
+}
+.pfh h1,.pfh h2,.pfh h3,.pfh p {
+  margin: 0;
+}
+.pfh h2,.pfh h3 {
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.pfh em {
+  font-style: normal;
+  color: var(--red);
+}
+.pfh a {
+  color: inherit;
+  text-decoration: none;
+}
+.pfh :focus-visible {
+  outline: 3px solid var(--lime);
+  outline-offset: 3px;
+}
+.pfh .h-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 26px;
+  border-radius: 28px;
+  font-size: 17px;
+  transition: border-radius .25s;
+}
+.pfh .h-btn:hover {
+  border-radius: 14px;
+}
+.pfh .h-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* первый экран */
+.pfh .h-hero {
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  max-height: 1000px;
+  overflow: hidden;
+  --s: 50%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pfh .h-half {
+  isolation: isolate;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.pfh .h-half.h-d {
+  background: var(--pink);
+  color: var(--wine);
+}
+.pfh .h-half.h-c {
+  background: var(--black);
+  color: #e5e2df;
+  clip-path: inset(0 0 0 var(--s));
+}
+.pfh .h-half canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pfh .h-nav {
+  position: absolute;
+  z-index: 2;
+  top: 20px;
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  gap: 28px;
+  align-items: center;
+  min-height: 48px;
+}
+.pfh .h-nav b {
+  margin-right: auto;
+  font-weight: 700;
+  font-size: 20px;
+}
+.pfh .h-nav .h-btn {
+  min-height: 48px;
+  padding: 0 20px;
+  font-size: 16px;
+  background: var(--red);
+  color: #fff;
+}
+.pfh .h-c .h-nav .h-btn {
+  background: var(--pink);
+  color: #67001b;
+}
+.pfh .h-word {
+  position: absolute;
+  top: clamp(88px,12svh,116px);
+  line-height: 1;
+  white-space: nowrap;
+}
+.pfh .h-d .h-word {
+  left: var(--pad);
+  font: 800 clamp(28px,7.5vw,118px)/1.24 var(--display);
+  letter-spacing: -.06em;
+}
+.pfh .h-c .h-word {
+  right: var(--pad);
+  font: 800 clamp(32px,8.6vw,132px)/1.12 var(--mono);
+  letter-spacing: -.05em;
+  color: var(--lime);
+}
+.pfh .h-say {
+  position: absolute;
+  top: calc(clamp(88px,12svh,116px) + clamp(50px,11vw,170px));
+  font-size: clamp(14px,1.55vw,22px);
+  line-height: 1.35;
+}
+.pfh .h-d .h-say {
+  left: var(--pad);
+}
+.pfh .h-c .h-say {
+  right: var(--pad);
+  text-align: right;
+}
+.pfh .h-seam {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  left: var(--s);
+  width: 48px;
+  margin-left: -24px;
+  cursor: ew-resize;
+  touch-action: none;
+  background: linear-gradient(#fff,#fff) center/4px 100% no-repeat;
+  border: 0;
+  padding: 0;
+}
+.pfh .h-seam::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 66%;
+  width: 60px;
+  height: 60px;
+  margin: -30px;
+  border-radius: 50%;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60' fill='none' stroke='%23ba0037' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M23 21l-9 9 9 9M37 21l9 9-9 9'/%3E%3C/svg%3E");
+  transition: scale .2s;
+}
+.pfh .h-seam:hover::after,.pfh .h-seam.is-on::after {
+  scale: 1.15;
+}
+.pfh .h-tip {
+  position: fixed;
+  z-index: 9;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  padding: 8px 14px;
+  border-radius: 18px;
+  font-size: 15px;
+  background: var(--wine);
+  color: #fff;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.pfh .h-seed {
+  position: absolute;
+  z-index: 4;
+  width: 22px;
+  pointer-events: none;
+}
+
+/* фраза */
+.pfh .h-say2 {
+  background: var(--black);
+  color: #fff;
+  padding: clamp(96px,15vw,220px) var(--pad);
+  scroll-margin-top: -60px;
+}
+.pfh .h-say2 h2 {
+  max-width: 1240px;
+  margin: 0 auto;
+  text-align: center;
+  font-size: clamp(29px,5.1vw,80px);
+  line-height: 1.18;
+  font-weight: 700;
+}
+.pfh .h-say2 h2 span {
+  opacity: .17;
+}
+.pfh .h-say2 .h-f {
+  color: var(--pink);
+}
+.pfh .h-say2 .h-s {
+  color: var(--lime);
+  font-family: var(--mono);
+  font-weight: 800;
+  letter-spacing: -.06em;
+}
+.pfh .h-say2 p {
+  max-width: 620px;
+  margin: clamp(36px,5vw,72px) auto 0;
+  text-align: center;
+  font-size: clamp(17px,1.5vw,21px);
+  color: #c9c5c2;
+}
+
+/* проекты: лента кадров */
+.pfh .h-proj {
+  position: relative;
+  background: var(--bg);
+  color: #fff;
+}
+.pfh .h-p1 {
+  --bg: var(--green);
+  --acc: var(--lime);
+  --on: var(--moss);
+}
+.pfh .h-p2 {
+  --bg: #2a2a29;
+  --acc: var(--pink);
+  --on: #67001b;
+}
+.pfh .h-pin {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  min-height: 520px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.pfh .h-ph {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(20px,4svh,44px) var(--pad) clamp(14px,2.6svh,28px);
+}
+.pfh .h-ph h2 {
+  font-size: clamp(34px,7.4vw,116px);
+  white-space: nowrap;
+}
+.pfh .h-btn.h-a {
+  background: var(--acc);
+  color: var(--on);
+  flex: none;
+}
+.pfh .h-strip {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  gap: clamp(18px,2.6vw,40px);
+  padding: 0 var(--pad) clamp(20px,4svh,40px);
+  width: max-content;
+  will-change: transform;
+}
+.pfh .h-strip>* {
+  flex: none;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.pfh .h-strip img {
+  display: block;
+  height: calc(100svh - var(--h,250px));
+  min-height: 270px;
+  width: auto;
+  border-radius: 24px;
+}
+.pfh .h-strip .h-low img {
+  height: calc((100svh - var(--h,250px))*.74);
+  min-height: 200px;
+}
+.pfh .h-strip .h-wide img {
+  height: calc((100svh - var(--h,250px))*.5);
+  min-height: 150px;
+}
+.pfh .h-txt,.pfh .h-card p,.pfh .h-say2 p {
+  text-wrap: balance;
+}
+.pfh .h-strip figcaption {
+  order: -1;
+  padding: 0 4px 12px;
+  font-size: clamp(17px,1.5vw,22px);
+}
+.pfh .h-txt {
+  width: min(78vw,440px);
+  justify-content: center!important;
+  gap: 18px;
+  font-size: clamp(20px,1.9vw,27px);
+  line-height: 1.35;
+}
+.pfh .h-nums {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 26px 44px;
+  align-content: center;
+  justify-content: start;
+  padding-right: 4vw;
+}
+.pfh .h-nums div {
+  font-size: 17px;
+}
+.pfh .h-nums b {
+  display: block;
+  font: 800 clamp(44px,6vw,92px)/1.05 var(--display);
+  letter-spacing: -.06em;
+  color: var(--acc);
+}
+.pfh .h-nums .h-btn {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+
+/* цены: три дольки */
+.pfh .h-slices {
+  padding: clamp(80px,10vw,150px) var(--pad) clamp(60px,8vw,120px);
+  overflow: clip;
+}
+.pfh .h-slices>h2 {
+  text-align: center;
+  font-size: clamp(40px,8.6vw,136px);
+}
+.pfh .h-slices>p {
+  text-align: center;
+  margin: 18px auto clamp(36px,5vw,70px);
+  font-size: clamp(17px,1.5vw,21px);
+}
+.pfh .h-fan {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: clamp(14px,2vw,30px);
+  max-width: 1360px;
+  margin: 0 auto;
+}
+.pfh .h-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 40px;
+  padding: clamp(22px,2.6vw,40px);
+  min-height: clamp(480px,46vw,640px);
+  will-change: transform;
+}
+.pfh .h-card h3 {
+  font-size: clamp(30px,3.7vw,58px);
+  white-space: nowrap;
+}
+.pfh .h-card>p {
+  margin-top: 14px;
+  font-size: clamp(16px,1.3vw,19px);
+}
+.pfh .h-card ul {
+  list-style: none;
+  margin: auto 0 0;
+  padding: 0;
+}
+.pfh .h-card li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 13px 0;
+  border-top: 2px solid currentColor;
+  font-size: clamp(16px,1.3vw,19px);
+}
+.pfh .h-card li b {
+  font-size: clamp(20px,1.9vw,28px);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pfh .h-k1 {
+  background: var(--pink);
+  color: var(--wine);
+}
+.pfh .h-k2 {
+  color: #fff;
+  background: url('/portfolio/home/melon.webp') 50% 100%/340% auto no-repeat;
+  padding-bottom: clamp(84px,8vw,124px);
+}
+.pfh .h-k3 {
+  background: var(--black);
+  color: #e5e2df;
+}
+.pfh .h-k3 h3 {
+  font-family: var(--mono);
+  color: var(--lime);
+  letter-spacing: -.06em;
+}
+.pfh .h-k3 li b {
+  color: var(--lime);
+}
+
+/* контакт: арбуз на весь экран */
+.pfh .h-contact {
+  position: relative;
+  height: 100svh;
+  min-height: 600px;
+  max-height: 1100px;
+  overflow: hidden;
+  color: #fff;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--pad) 26px;
+}
+.pfh .h-whole {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+.pfh .h-contact>*:not(canvas) {
+  position: relative;
+  pointer-events: none;
+}
+.pfh .h-contact a {
+  pointer-events: auto;
+}
+.pfh .h-contact h2 {
+  margin-top: clamp(190px,31svh,330px);
+  font-size: clamp(36px,8.4vw,138px);
+}
+.pfh .h-contact p {
+  margin: 20px 0 28px;
+  font-size: clamp(18px,1.7vw,24px);
+}
+.pfh .h-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+.pfh .h-acts .h-btn {
+  background: #fff;
+  color: var(--red);
+}
+.pfh .h-lang {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.pfh .h-foot {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  justify-content: center;
+  font-size: 17px;
+}
+.pfh .h-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.pfh .h-foot span {
+  align-self: center;
+}
+
+/* «дизайнер» длиннее, чем designer */
+.pfh:lang(ru) .h-d .h-word {
+  font-size: clamp(25px, 6.7vw, 106px);
+  line-height: 1.38;
+}
+.pfh p {
+  text-wrap: balance;
+}
+
+@media(min-width:761px) and (max-width:940px){
+  .pfh .h-fan {
+    gap: 12px;
+  }
+  .pfh .h-card {
+    padding: 22px 18px;
+    border-radius: 30px;
+  }
+  .pfh .h-k2 {
+    padding-bottom: 84px;
+  }
+  .pfh .h-card li {
+    gap: 6px;
+    font-size: 15px;
+  }
+  .pfh .h-card li b {
+    font-size: 16px;
+    letter-spacing: -.02em;
+  }
+}
+
+@media(max-width:760px){
+  .pfh .h-nav {
+    gap: 10px;
+  }
+  .pfh .h-nav .h-btn {
+    padding: 0 14px;
+    font-size: 15px;
+  }
+  .pfh .h-nav b {
+    font-size: 16px;
+  }
+  .pfh .h-ph {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .pfh .h-ph h2 {
+    font-size: clamp(38px,11.6vw,60px);
+    width: 100%;
+  }
+  .pfh .h-ph .h-btn {
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 16px;
+  }
+  .pfh .h-fan {
+    grid-template-columns: 1fr;
+    max-width: 460px;
+  }
+  .pfh .h-card {
+    min-height: 430px;
+    border-radius: 32px;
+  }
+  .pfh .h-card h3 {
+    font-size: 38px;
+  }
+}
+
+@media(hover:none),(max-width:760px),(prefers-reduced-motion:reduce){
+  .pfh .h-proj {
+    height: auto!important;
+  }
+  .pfh .h-pin {
+    position: relative;
+    height: auto;
+    min-height: 0;
+    padding: 20px 0;
+  }
+  .pfh .h-strip {
+    width: auto;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding-left: var(--pad);
+    transform: none!important;
+    scrollbar-width: none;
+  }
+  .pfh .h-strip>* {
+    scroll-snap-align: start;
+  }
+  .pfh .h-strip img {
+    height: min(56svh,440px);
+    min-height: 0;
+  }
+  .pfh .h-strip .h-low img {
+    height: min(42svh,330px);
+    min-height: 0;
+  }
+  .pfh .h-txt {
+    order: 1;
+    width: 70vw;
+  }
+  .pfh .h-nums {
+    order: 2;
+  }
+  .pfh .h-strip img {
+    max-width: none;
+  }
+  .pfh .h-strip .h-wide img {
+    height: min(28svh,220px);
+    min-height: 0;
+  }
+}
+
+/* ссылкам меню тесно в правой половине - остаются язык и «Связаться» */
+@media (max-width: 960px) {
+  .pfh .h-nav .h-hide {
+    display: none;
+  }
+}
