@@ -1,0 +1,25 @@
+---
+// Переключатель «Персонажи / Фурсьюты»: у фурсьютов нет своей плитки в меню
+import { useTranslations, localizePath, type Lang } from '../../i18n/ui';
+
+const { lang, active } = Astro.props as { lang: Lang; active: 'characters' | 'fursuits' };
+const t = useTranslations(lang);
+---
+
+<nav class="pswitch" aria-label={`${t('nav.characters')} / ${t('nav.fursuits')}`}>
+  {
+    (['characters', 'fursuits'] as const).map((key) => (
+      <a href={localizePath(`/${key}`, lang)} class="md-label-large" aria-current={key === active ? 'page' : undefined}>
+        {t(`nav.${key}`)}
+      </a>
+    ))
+  }
+</nav>
+
+<style>
+  .pswitch { display: flex; justify-self: start; margin-top: 8px; border: 1px solid var(--md-outline); border-radius: 999px; overflow: hidden; }
+  a { padding: 12px 24px; color: var(--md-on-surface); text-decoration: none; }
+  a + a { border-left: 1px solid var(--md-outline); }
+  a[aria-current] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  a:focus-visible { outline: 3px solid var(--md-primary); outline-offset: -3px; }
+</style>
