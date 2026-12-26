@@ -360,6 +360,14 @@ img { display: block; max-width: 100%; }
 .switch[aria-checked='true']::after { left: 22px; width: 24px; height: 24px; background: var(--md-on-primary); }
 .switch:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
 
+/* ---------- Прилипшая шапка ----------
+   --topbar-h: сколько экрана она занимает сверху; под неё отступают остальные «липкие» блоки и якоря */
+:root { --topbar-h: 72px; }
+@media (max-width: 600px) { :root { --topbar-h: 64px; } }
+html.is-immersive { --topbar-h: 0px; }
+/* карта не должна наезжать на шапку своими слоями */
+.leaflet-container { isolation: isolate; z-index: 0; }
+
 /* ---------- Переходы между страницами (View Transitions) ----------
    Работает в Chrome, Edge и Safari 18+; в остальных браузерах страницы открываются как обычно.
    Направление (data-vt на <html>) ставит components/PageTransitions.astro:

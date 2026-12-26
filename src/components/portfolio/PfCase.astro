@@ -17,7 +17,6 @@ const t = ui[lang];
 const href = (p = '') => pfPath(Astro.locals.pfBase ?? '/portfolio', lang, p);
 const pf = await getPortfolio();
 const p = pf.projects.find((x) => x.slug === slug);
-if (!p) Astro.response.status = 404;
 const others = p ? pf.projects.filter((x) => x.slug !== p.slug) : [];
 const photos = p ? (p.photos.length ? p.photos : [{}]) : [];
 const mainN = p ? Math.min(p.mainPhotos ?? Math.min(3, photos.length), photos.length) : 0;

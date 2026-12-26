@@ -23,6 +23,13 @@ export type Portfolio = {
   projects: Project[];
 };
 
+/** «1 проект / 2 проекта / 5 проектов целиком» */
+function projectsLabel(n: number) {
+  const form = new Intl.PluralRules('ru').select(n);
+  const word = form === 'one' ? 'проект' : form === 'few' ? 'проекта' : 'проектов';
+  return { en: `${n === 1 ? 'project' : 'projects'} end to end`, ru: `${word} целиком` };
+}
+
 export async function getPortfolio(): Promise<Portfolio> {
   // живые поля из админки поверх данных из файла
   const [live, socials] = await Promise.all([getLive(), getSocials()]);
@@ -34,6 +41,7 @@ export async function getPortfolio(): Promise<Portfolio> {
   const link = (u: string | null | undefined, fallback: typeof data.profile.linkedin) => (u === undefined ? fallback : u ? { href: u, handle: handleOf(u) } : null);
   const profile = {
     ...data.profile,
+    stats: data.profile.stats.map((s) => (s.count === 'projects' ? { ...s, value: String(projects.length), label: projectsLabel(projects.length) } : s)),
     rate,
     status: live.status?.en ? live.status : data.profile.status,
     cv: live.cv === undefined ? data.profile.cv : live.cv,

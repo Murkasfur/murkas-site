@@ -136,13 +136,13 @@ a.ch-chip:hover { background: color-mix(in srgb, var(--md-on-surface) 8%, transp
 
 /* ---------- Якоря ---------- */
 .ch-anchors {
-  position: sticky; top: 0; z-index: 5;
+  position: sticky; top: var(--topbar-h); z-index: 5;
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
   margin-inline: calc(var(--page-pad, 16px) * -1); padding: 10px var(--page-pad, 16px);
   background: color-mix(in srgb, var(--md-surface) 92%, transparent); backdrop-filter: blur(8px);
 }
 .ch-anchors::-webkit-scrollbar { display: none; }
-[id] { scroll-margin-top: 72px; }
+[id] { scroll-margin-top: calc(var(--topbar-h) + 72px); }
 
 /* ---------- Секции персонажа: заголовок слева, содержимое справа ---------- */
 .ch-sec {
