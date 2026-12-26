@@ -12,12 +12,18 @@ interface Props { lang: Lang }
 const { lang } = Astro.props;
 const t = useTranslations(lang);
 const page = Math.min(1000, Math.max(0, Math.floor(Number(Astro.url.searchParams.get('page')) || 0)));
-const [{ entries, more }, cfg] = await Promise.all([listEntries(page), getGbConfig()]);
+// Без таблицы или при сбое базы пропадает только этот блок: ошибка здесь оборвала бы всю главную
+const data = await Promise.all([listEntries(page), getGbConfig()]).catch((err) => {
+  console.error('comments failed', err);
+  return null;
+});
+const [{ entries, more }, cfg] = data ?? [{ entries: [], more: false }, null];
 const base = localizePath('/', lang);
 const siteKey = (env as { TURNSTILE_SITE_KEY?: string }).TURNSTILE_SITE_KEY ?? '';
 const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsWith('gb.js.')).map((k) => [k.slice(6), t(k as UiKey)]));
 ---
 
+{cfg && (
 <section class="gb" id="comments" aria-labelledby="comments-title">
   <div class="gb__intro">
     <h2 class="md-headline-small" id="comments-title">{t('gb.title')}</h2>
@@ -66,6 +72,7 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
   </div>
   <template data-gb-tpl><Entry lang={lang} /></template>
 </section>
+)}
 
 <script>
   import '../../scripts/guestbook';
