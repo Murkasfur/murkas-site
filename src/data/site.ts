@@ -2,6 +2,8 @@
 // только значения по умолчанию: живые лежат в Cloudflare KV и меняются
 // ботом (/maintenance, /page, /now). См. src/lib/settings-core.ts
 
+import type { Social } from '../lib/socials-core';
+
 export const site = {
   /** true = весь сайт показывает заглушку «Сайт ненадолго закрыт» */
   maintenance: false,
@@ -29,13 +31,13 @@ export const pages: { key: PageKey; path: string; status: PageStatus }[] = [
 
 export const pageStatus = (key: PageKey) => pages.find((p) => p.key === key)?.status ?? 'live';
 
-// Соцсети. У Discord нет публичной ссылки по нику, поэтому там copy:
-// по нажатию ник копируется в буфер (добавить в друзья можно только по нику)
-export type Social = { key: string; label: string; handle: string; href?: string; copy?: string };
+// Соцсети по умолчанию. Живой список лежит в Cloudflare KV и меняется в /admin/socials.
+// У Discord нет публичной ссылки по нику, поэтому там copy: по нажатию ник копируется в буфер
 export const socials: Social[] = [
-  { key: 'telegram', label: 'Telegram', href: 'https://t.me/Murkasfur', handle: '@Murkasfur' },
-  { key: 'discord', label: 'Discord', copy: 'koshyara', handle: 'koshyara' },
-  { key: 'tiktok', label: 'TikTok', href: 'https://www.tiktok.com/@murkasredpanda', handle: '@murkasredpanda' },
-  { key: 'youtube', label: 'YouTube', href: 'https://www.youtube.com/@Koshyaraa', handle: '@Koshyaraa' },
-  { key: 'x', label: 'X', href: 'https://x.com/Murkasfur', handle: '@Murkasfur' },
+  { id: 'telegram', icon: 'telegram', label: 'Telegram', href: 'https://t.me/Murkasfur', handle: '@Murkasfur', place: 'home' },
+  { id: 'discord', icon: 'discord', label: 'Discord', copy: 'koshyara', handle: 'koshyara', place: 'home' },
+  { id: 'tiktok', icon: 'tiktok', label: 'TikTok', href: 'https://www.tiktok.com/@murkasredpanda', handle: '@murkasredpanda', place: 'home' },
+  { id: 'youtube', icon: 'youtube', label: 'YouTube', href: 'https://www.youtube.com/@Koshyaraa', handle: '@Koshyaraa', place: 'home' },
+  { id: 'x', icon: 'x', label: 'X', href: 'https://x.com/Murkasfur', handle: '@Murkasfur', place: 'home' },
+  { id: 'github', icon: 'github', label: 'GitHub', href: 'https://github.com/Murkasfur', handle: 'Murkasfur', place: 'home' },
 ];
