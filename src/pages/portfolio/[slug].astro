@@ -1,5 +1,10 @@
 ---
+import { getPortfolio } from '../../lib/portfolio';
 import PfCase from '../../components/portfolio/PfCase.astro';
+
+// Статус ставим здесь: из компонента он уже не применяется, ответ начал отдаваться
+const pf = await getPortfolio();
+if (!pf.projects.some((p) => p.slug === Astro.params.slug)) Astro.response.status = 404;
 ---
 
 <PfCase lang="en" slug={Astro.params.slug!} />
