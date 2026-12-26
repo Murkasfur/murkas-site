@@ -90,8 +90,8 @@ async function batchText(env: Env, b: Batch, rows: Row[]) {
   const lines = [`<b>${b.kind === 'photo' ? '📸 Фото' : '🎨 Арт'} · ${rows.length} шт</b> · заявка #${ref(b.id)}`];
   if (first) {
     if (b.kind === 'photo') {
-      const ev = first.event_id ? await env.DB.prepare(`SELECT title_ru, start_date FROM events WHERE id = ?`).bind(first.event_id).first<{ title_ru: string; start_date: string | null }>() : null;
-      lines.push(`🎪 ${ev ? `${esc(ev.title_ru)}${ev.start_date ? ` (${ev.start_date})` : ''}` : 'без ивента'}`);
+      const ev = first.event_id ? await env.DB.prepare(`SELECT e.title_ru, coalesce(e.start_date, p.start_date) AS start_date, p.title_ru AS parent FROM events e LEFT JOIN events p ON p.id = e.parent_id WHERE e.id = ?`).bind(first.event_id).first<{ title_ru: string; start_date: string | null; parent: string | null }>() : null;
+      lines.push(`🎪 ${ev ? `${ev.parent ? `${esc(ev.parent)} · ` : ''}${esc(ev.title_ru)}${ev.start_date ? ` (${ev.start_date})` : ''}` : 'без ивента'}`);
       lines.push(`👤 ${first.person_name ? esc(first.person_name) : '<i>фотограф неизвестен</i>'}${first.person_url ? ` - ${esc(first.person_url)}` : ''}`);
     } else {
       lines.push(`🖌 ${esc(first.person_name ?? '?')}${first.person_url ? ` - ${esc(first.person_url)}` : ''}`);

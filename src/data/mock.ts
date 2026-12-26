@@ -40,6 +40,8 @@ export type EventItem = {
   looks?: L[];
   /** Превью фото с ивента (для прошедших) */
   previews?: string[];
+  /** Подивенты: парад, танцы, мит внутри кона. У каждого свои фото */
+  children?: EventItem[];
 };
 export type EventKind = 'con' | 'meet' | 'local';
 export type Suit = 'full' | 'partial' | 'nosuit';
@@ -69,6 +71,9 @@ export type Photo = {
   /** Несколько категорий сразу (из базы). Если нет - берётся category */
   cats?: PhotoCategory[];
   event?: L;
+  /** Если фото с подивента - конвент, внутри которого он был */
+  parentEvent?: L;
+  parentId?: string;
   photographer?: { name: string; url?: string };
   date: string;
   /** Если день съёмки неизвестен, а ивент многодневный - последний день ивента */

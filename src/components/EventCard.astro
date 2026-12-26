@@ -5,6 +5,7 @@ import Icon from './Icon.astro';
 import { useTranslations, localizePath, type Lang, type UiKey } from '../i18n/ui';
 import { loc, locAll, type EventItem } from '../data/mock';
 import { eventFormat } from '../lib/event-format';
+import { totalPhotos } from '../lib/events';
 
 interface Props {
   e: EventItem;
@@ -15,15 +16,26 @@ const { e, lang, past = false } = Astro.props;
 const t = useTranslations(lang);
 const f = eventFormat(lang);
 const tile = f.tile(e);
-const search = `${locAll(e.title)} ${locAll(e.city)} ${locAll(e.venue)} ${(e.start ?? e.sortKey ?? '').slice(0, 4)}`.toLowerCase();
-const photosUrl = `${localizePath('/photos', lang)}?q=${encodeURIComponent(loc(e.title, lang).toLowerCase())}`;
-const more = (e.photos ?? 0) - (e.previews?.length ?? 0);
+const kids = e.children ?? [];
+// подивенты ищутся вместе с коном
+const search = `${locAll(e.title)} ${locAll(e.city)} ${locAll(e.venue)} ${kids.map((c) => `${locAll(c.title)} ${locAll(c.venue)}`).join(' ')} ${(e.start ?? e.sortKey ?? '').slice(0, 4)}`.toLowerCase();
+const photosUrl = (id: string) => `${localizePath('/photos', lang)}?event=${encodeURIComponent(id)}`;
+// у кона считаются и фото с подивентов; своих нет - превью берём оттуда
+const photos = totalPhotos(e);
+const previews = [...(e.previews ?? []), ...kids.flatMap((c) => c.previews ?? [])].slice(0, 3);
+const more = photos - previews.length;
+const linkText = (n: number) => `${t('events.photosLink').replace('{n}', String(n))} →`;
+/** Плитка подивента: время крупно, день мелко. Нет времени - день. Нет своего дня - ничего */
+const when = (c: EventItem) => {
+  const day = c.start && (c.start !== e.start || c.end !== e.end) ? f.range({ ...c, start: c.start }).replace(/ \d{4}$/, '') : null;
+  return c.startTime ? { big: c.startTime, small: day } : { big: day, small: null };
+};
 ---
 
-<li class:list={['evc', { 'evc--past': past }]} id={e.id} data-search={search} data-kind={e.kind ?? ''}>
+<li class:list={['evc', { 'evc--past': past, 'evc--program': kids.length > 0 }]} id={e.id} data-search={search} data-kind={e.kind ?? ''}>
   <span
-    class:list={['tile', past ? 'tile--past' : e.start ? 'tile--exact' : 'tile--tba', { 'tile--photo': past && !!e.previews?.length }]}
-    style={past && e.previews?.length ? `--bg: url('${e.previews[0]}')` : undefined}
+    class:list={['tile', past ? 'tile--past' : e.start ? 'tile--exact' : 'tile--tba', { 'tile--photo': past && previews.length > 0 }]}
+    style={past && previews.length ? `--bg: url('${previews[0]}')` : undefined}
   >
     <span class="tile__big">{tile.big}</span>
     <span class="tile__small">{tile.small}</span>
@@ -35,9 +47,9 @@ const more = (e.photos ?? 0) - (e.previews?.length ?? 0);
       <span class="evc__title">{loc(e.title, lang)}</span>
     )}
     <span class="evc__meta"><Icon name="place" size={14} /> {f.meta(e)}</span>
-    {past && (e.previews?.length ?? 0) > 0 && (
-      <a class="thumbs" href={photosUrl} aria-label={`${e.photos} ${t('events.photos')}`}>
-        {e.previews!.map((src) => <img src={src} alt="" loading="lazy" decoding="async" />)}
+    {past && previews.length > 0 && (
+      <a class="thumbs" href={photosUrl(e.id)} aria-label={`${photos} ${t('events.photos')}`}>
+        {previews.map((src) => <img src={src} alt="" loading="lazy" decoding="async" />)}
         {more > 0 && <span class="thumbs__more">+{more}</span>}
       </a>
     )}
@@ -47,10 +59,48 @@ const more = (e.photos ?? 0) - (e.previews?.length ?? 0);
     {(e.looks?.length ?? 0) > 0 && (
       <span class="looks">{e.looks!.map((l) => <span class="look">{loc(l, lang)}</span>)}</span>
     )}
-    {past && (e.photos ?? 0) > 0 && (
-      <a class="photos-link md-label-large" href={photosUrl}>{t('events.photosLink').replace('{n}', String(e.photos))} →</a>
-    )}
+    {past && photos > 0 && <a class="photos-link md-label-large" href={photosUrl(e.id)}>{linkText(photos)}</a>}
   </span>
+  {kids.length > 0 && (
+    <div class="program">
+      <h3 class="program__title md-title-small">{t('events.program')} <span>{kids.length}</span></h3>
+      <ul class="program__list">
+        {kids.map((c) => {
+          const w = when(c);
+          const n = c.photos ?? 0;
+          const shown = c.previews ?? [];
+          const skipped = c.status === 'cant' || c.status === 'missed';
+          return (
+            <li class="sub" id={c.id}>
+              <span class="sub__when">
+                {w.big && <span class="sub__big">{w.big}</span>}
+                {w.small && <span class="sub__small">{w.small}</span>}
+              </span>
+              <span class="sub__body">
+                {c.url ? (
+                  <a class="sub__title evc__link" href={c.url} target="_blank" rel="noopener noreferrer">{loc(c.title, lang)}<Icon name="arrow_outward" size={16} /></a>
+                ) : (
+                  <span class="sub__title">{loc(c.title, lang)}</span>
+                )}
+                {c.venue && <span class="evc__meta"><Icon name="place" size={14} /> {loc(c.venue, lang)}</span>}
+                {shown.length > 0 && (
+                  <a class="thumbs" href={photosUrl(c.id)} aria-label={`${loc(c.title, lang)}: ${n} ${t('events.photos')}`}>
+                    {shown.map((src) => <img src={src} alt="" loading="lazy" decoding="async" />)}
+                    {n > shown.length && <span class="thumbs__more">+{n - shown.length}</span>}
+                  </a>
+                )}
+              </span>
+              <span class="sub__side">
+                {skipped && <span class:list={['status', `status--${c.status}`]}>{t(`status.${c.status}` as UiKey)}</span>}
+                {(c.looks?.length ?? 0) > 0 && <span class="looks">{c.looks!.map((l) => <span class="look">{loc(l, lang)}</span>)}</span>}
+                {n > 0 && <a class="photos-link md-label-large" href={photosUrl(c.id)}>{linkText(n)}</a>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  )}
 </li>
 
 <style>
@@ -120,6 +170,21 @@ const more = (e.photos ?? 0) - (e.previews?.length ?? 0);
     border: 1px solid var(--md-outline-variant); border-radius: 8px;
     font: 500 12px/16px var(--font-plain); color: var(--md-on-surface-variant); white-space: nowrap;
   }
+  /* программа кона: подивенты внутри той же карточки, у каждого свои фото */
+  .program { grid-column: 1 / -1; min-width: 0; margin: 0 -16px -16px; padding: 12px 16px 4px; border-top: 1px solid var(--md-outline-variant); }
+  .program__title { color: var(--md-on-surface-variant); }
+  .program__title span { margin-left: 4px; font-weight: 400; font-size: 12px; }
+  .program__list { margin: 0; padding: 0; list-style: none; }
+  .sub { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 16px; padding: 12px 0; scroll-margin-top: 96px; }
+  .sub + .sub { border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 50%, transparent); }
+  .sub__when { display: grid; justify-items: center; gap: 2px; text-align: center; color: var(--md-on-surface-variant); }
+  .sub__big { font: 500 16px/22px var(--font-plain); color: var(--md-on-surface); }
+  .sub__small { font: 500 11px/14px var(--font-plain); letter-spacing: 0.5px; }
+  .sub__body { display: grid; gap: 4px; min-width: 0; }
+  .sub__title { font: 500 14px/20px var(--font-plain); color: var(--md-on-surface); }
+  .sub__side { display: grid; justify-items: end; gap: 8px; }
+  .sub .looks { margin-top: 0; }
+
   .status {
     padding: 4px 10px;
     border-radius: 999px;
@@ -139,5 +204,8 @@ const more = (e.photos ?? 0) - (e.previews?.length ?? 0);
     .tile--photo { height: auto; min-height: 64px; }
     .evc__side { grid-column: 2; justify-items: start; gap: 8px; }
     .looks { justify-content: flex-start; }
+    .sub { grid-template-columns: 64px 1fr; }
+    .sub__side { grid-column: 2; justify-items: start; }
+    .sub__side:empty { display: none; }
   }
 </style>

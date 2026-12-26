@@ -9,7 +9,7 @@ import { mediaCallback, pendingCommand, rejectedCommand, storageLine, navRows, s
 import { sniff, sniffAudio, shortId } from '../../src/lib/media-core';
 import {
   STATUSES, statusLabel, parsePair, parseDate, parseDay, parseUrl, dateText,
-  listEvents, getEvent, insertEvent, updateEvent, deleteEvent, toNowEvent, KINDS, kindLabel, type Kind,
+  listEvents, getEvent, insertEvent, updateEvent, deleteEvent, nested, forNow, KINDS, kindLabel, type Kind,
   type EventDraft, type EventRow, type Status,
 } from './events';
 import { charactersCommand, charText, charFile, charCallback, type CharState } from './characters';
@@ -93,7 +93,9 @@ const ASK: Record<Field, string> = {
   venue: 'Где именно? Отель, парк, бар...\n<i>Русское | English</i>, если одинаково - просто одно.\nНапример: <code>Sheraton Centre Toronto</code>',
   url: 'Ссылка на сайт ивента (https://...)',
 };
+const ASK_SUB_DATE = 'Когда?\n<code>14.02.2027 18:00-22:00</code> - день и время\n<code>14.02.2027</code> - только день';
 const STEPS = 7;
+const wizardTitle = (step: number, d: EventDraft) => (d.parent_id ? '<b>Новый подивент</b>' : `<b>Новый ивент</b> ${step}/${STEPS}`);
 const kindRow = (prefix: string): Keyboard => [KINDS.map((k) => ({ text: `${k.emoji} ${k.ru}`, callback_data: prefix + k.key }))];
 
 const CANCEL_BTN = { text: 'Отмена', callback_data: 'x' };
@@ -105,17 +107,38 @@ const autoWent = (e: EventDraft) => {
   return !!end && end < today && ['full', 'partial', 'nosuit'].includes(e.status ?? '');
 };
 
-function eventCard(e: EventDraft & { id?: string }) {
+function eventCard(e: EventDraft & { id?: string }, parent?: EventRow | null) {
   const pair = (ru?: string | null, en?: string | null) => esc(ru ?? '?') + (en ? ` <i>/ ${esc(en)}</i>` : '');
   return [
     `<b>${pair(e.title_ru, e.title_en)}</b>`,
-    `📍 ${pair(e.city_ru, e.city_en)}`,
+    parent ? `↳ внутри: ${esc(parent.title_ru)}` : `📍 ${pair(e.city_ru, e.city_en)}`,
     `📅 ${esc(dateText(e))}${e.approx_en ? ` <i>/ ${esc(e.approx_en)}</i>` : ''}`,
-    kindLabel(e.kind),
+    parent ? '' : kindLabel(e.kind),
     e.venue_ru ? `🏛 ${pair(e.venue_ru, e.venue_en)}` : '',
     statusLabel(e.status ?? 'full') + (autoWent(e) ? '\n<i>Ивент прошёл - на сайте уже «Был». Если не пошёл, поставь «Не был».</i>' : ''),
     e.url ? `🔗 ${esc(e.url)}` : '',
   ].filter(Boolean).join('\n');
+}
+
+/** Карточка ивента с кнопками. У кона - его подивенты, у подивента - ссылка назад на кон */
+async function eventScreen(env: Env, e: EventRow): Promise<[string, Keyboard]> {
+  if (e.parent_id) {
+    const parent = await getEvent(env.DB, e.parent_id);
+    return [eventCard(e, parent), [
+      [{ text: '✏️ Название', callback_data: `ef:${e.id}:title` }, { text: '✏️ Место', callback_data: `ef:${e.id}:venue` }],
+      [{ text: '✏️ Дата', callback_data: `ef:${e.id}:date` }, { text: '✏️ Ссылка', callback_data: `ef:${e.id}:url` }],
+      [{ text: '👗 В каких образах был', callback_data: `ch:ev:${e.id}` }],
+      ...statusRows(`es:${e.id}:`),
+      [{ text: '🗑 Удалить', callback_data: `ed:${e.id}` }, { text: '← К кону', callback_data: `ev:${e.parent_id}` }],
+    ]];
+  }
+  const kids = nested(await listEvents(env.DB)).filter((k) => k.parent_id === e.id);
+  const kb = eventKb(e.id);
+  const subs: Keyboard = [
+    ...kids.map((k) => [{ text: `↳ ${k.title_ru}${k.start_time ? `, ${k.start_time}` : ''}`.slice(0, 60), callback_data: `ev:${k.id}` }]),
+    [{ text: '➕ Подивент', callback_data: `ea:${e.id}` }],
+  ];
+  return [eventCard(e) + (kids.length ? `\n🎪 Подивентов: ${kids.length}` : ''), [...kb.slice(0, -1), ...subs, ...kb.slice(-1)]];
 }
 
 const eventKb = (id: string): Keyboard => [
@@ -138,9 +161,11 @@ async function eventsList(env: Env): Promise<[string, Keyboard]> {
   const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const key = (e: EventRow) => e.start_date ?? e.sort_key ?? '9999';
   // будущие + последний месяц; старое в архиве, его редко надо трогать
-  const shown = all.filter((e) => key(e) >= monthAgo).slice(0, 30);
+  const top = all.filter((e) => !e.parent_id && key(e) >= monthAgo).slice(0, 30);
+  const ids = new Set(top.map((e) => e.id));
+  const shown = nested(all).filter((e) => ids.has(e.parent_id ?? e.id)).slice(0, 80);
   const kb: Keyboard = shown.map((e) => [
-    { text: `${key(e) < today ? '· ' : ''}${dateText(e)} - ${e.title_ru}`.slice(0, 60), callback_data: `ev:${e.id}` },
+    { text: `${e.parent_id ? '↳ ' : key(e) < today ? '· ' : ''}${dateText(e)} - ${e.title_ru}`.slice(0, 60), callback_data: `ev:${e.id}` },
   ]);
   kb.push([{ text: '➕ Добавить ивент', callback_data: 'ea' }]);
   kb.push([{ text: '⭐ Важные даты', callback_data: 'sd:l' }]);
@@ -180,7 +205,7 @@ const SOURCE: Record<NowSource, string> = {
 async function currentNow(env: Env, s?: Settings) {
   const settings = s ?? (await getSettings(env));
   const [events, weather] = await Promise.all([listEvents(env.DB), getWeather()]);
-  return computeNow(new Date(), events.map(toNowEvent), settings, weather);
+  return computeNow(new Date(), forNow(events), settings, weather);
 }
 
 /** «Текст | Text 2ч» -> пара + срок. Срок: 30м, 2ч, 1д (или 30m, 2h, 1d) */
@@ -544,17 +569,25 @@ async function onText(env: Env, msg: Message) {
     await updateEvent(env.DB, st.id, patch);
     await clearState(env, chat);
     const e = await getEvent(env.DB, st.id);
-    return e ? send(env, chat, `Сохранило ✅\n\n${eventCard(e)}`, eventKb(e.id)) : send(env, chat, 'Ивент пропал 🤔');
+    if (!e) return send(env, chat, 'Ивент пропал 🤔');
+    const [t, kb] = await eventScreen(env, e);
+    return send(env, chat, `Сохранило ✅\n\n${t}`, kb);
   }
 
   // мастер добавления: следующий шаг
   const draft = { ...st.draft, ...patch };
   const next = { title: 'city', city: 'date', date: 'kind', venue: 'status' } as const;
   if (field === 'url') return confirmAdd(env, chat, draft);
-  const step = next[field as keyof typeof next];
+  // подивент: город и тип берутся у кона, поэтому после названия сразу дата, потом место
+  const inside = !!draft.parent_id;
+  const step = inside && field === 'title' ? 'date' : inside && field === 'date' ? 'venue' : next[field as keyof typeof next];
   await setState(env, chat, { flow: 'add', step, draft });
   if (step === 'kind') return send(env, chat, `<b>Новый ивент</b> 4/${STEPS}\n\nЧто это?`, [...kindRow('wk:'), [CANCEL_BTN]]);
-  if (step === 'status') return send(env, chat, `<b>Новый ивент</b> 6/${STEPS}\n\nКак иду?`, [...statusRows('ws:'), [CANCEL_BTN]]);
+  if (step === 'status') return send(env, chat, `${wizardTitle(6, draft)}\n\nКак иду?`, [...statusRows('ws:'), [CANCEL_BTN]]);
+  if (inside) {
+    const skip = step === 'date' ? { text: 'В дни кона →', callback_data: 'wnodate' } : { text: 'Без места →', callback_data: 'wnovenue' };
+    return send(env, chat, `<b>Новый подивент</b>\n\n${step === 'date' ? ASK_SUB_DATE : ASK.venue}`, [[skip, CANCEL_BTN]]);
+  }
   return send(env, chat, `<b>Новый ивент</b> ${step === 'city' ? 2 : 3}/${STEPS}\n\n${ASK[step]}`, [[CANCEL_BTN]]);
 }
 
@@ -644,7 +677,8 @@ async function saveDefault(env: Env, chat: number, text: string) {
 
 async function confirmAdd(env: Env, chat: number, draft: EventDraft, msg?: Message) {
   await setState(env, chat, { flow: 'add', step: 'confirm', draft });
-  const text = `<b>Проверь</b> 👇\n\n${eventCard(draft)}`;
+  const parent = draft.parent_id ? await getEvent(env.DB, draft.parent_id) : null;
+  const text = `<b>Проверь</b> 👇\n\n${eventCard(draft, parent)}`;
   const kb: Keyboard = [[{ text: '✅ Сохранить', callback_data: 'wsave' }, CANCEL_BTN]];
   return msg ? edit(env, msg, text, kb) : send(env, chat, text, kb);
 }
@@ -699,20 +733,34 @@ async function onCallback(env: Env, cb: CallbackQuery) {
 
     case 'ea':
       await answer(env, cb);
+      if (a) {
+        const p = await getEvent(env.DB, a);
+        if (!p) return send(env, chat, 'Ивент не найден, /events');
+        await setState(env, chat, { flow: 'add', step: 'title', draft: { parent_id: p.id, city_ru: p.city_ru, city_en: p.city_en } });
+        return send(env, chat, `<b>Новый подивент</b>\nвнутри: ${esc(p.title_ru)}\n\n${ASK.title}`, [[CANCEL_BTN]]);
+      }
       await setState(env, chat, { flow: 'add', step: 'title', draft: {} });
       return send(env, chat, `<b>Новый ивент</b> 1/${STEPS}\n\n${ASK.title}`, [[CANCEL_BTN]]);
+
+    case 'wnodate': {
+      const st = await getState(env, chat);
+      if (st?.flow !== 'add' || !st.draft.parent_id) return answer(env, cb, 'Это уже неактуально');
+      await answer(env, cb);
+      await setState(env, chat, { flow: 'add', step: 'venue', draft: st.draft });
+      return edit(env, msg, `<b>Новый подивент</b>\n\n${ASK.venue}`, [[{ text: 'Без места →', callback_data: 'wnovenue' }, CANCEL_BTN]]);
+    }
 
     case 'ev': {
       await answer(env, cb);
       const e = await getEvent(env.DB, a);
-      return e ? edit(env, msg, eventCard(e), eventKb(e.id)) : edit(env, msg, 'Ивент не найден, /events');
+      return e ? edit(env, msg, ...(await eventScreen(env, e))) : edit(env, msg, 'Ивент не найден, /events');
     }
 
     case 'es': {
       await updateEvent(env.DB, a, { status: b as Status });
       const e = await getEvent(env.DB, a);
       await answer(env, cb, statusLabel(b));
-      return e && edit(env, msg, eventCard(e), eventKb(e.id));
+      return e && edit(env, msg, ...(await eventScreen(env, e)));
     }
 
     case 'ef': {
@@ -725,8 +773,9 @@ async function onCallback(env: Env, cb: CallbackQuery) {
       const e = await getEvent(env.DB, a);
       if (!e) return answer(env, cb, 'Уже удалён');
       const photos = await env.DB.prepare(`SELECT count(*) AS n FROM media WHERE event_id = ? AND status != 'deleted'`).bind(a).first<number>('n');
+      const subs = await env.DB.prepare(`SELECT count(*) AS n FROM events WHERE parent_id = ?`).bind(a).first<number>('n');
       await answer(env, cb);
-      return edit(env, msg, `Удалить <b>${esc(e.title_ru)}</b>?${photos ? `\n\nУ него ${photos} фото - они останутся, просто без ивента.` : ''}`, [
+      return edit(env, msg, `Удалить <b>${esc(e.title_ru)}</b>?${photos ? `\n\nУ него ${photos} фото - они останутся, просто без ивента.` : ''}${subs ? '\n\nПодивенты станут отдельными ивентами.' : ''}`, [
         [{ text: '🗑 Да, удалить', callback_data: `edok:${a}` }, { text: 'Нет', callback_data: `ev:${a}` }],
       ]);
     }
@@ -742,7 +791,7 @@ async function onCallback(env: Env, cb: CallbackQuery) {
       await answer(env, cb);
       const draft = { ...st.draft, status: a as Status };
       await setState(env, chat, { flow: 'add', step: 'url', draft });
-      return edit(env, msg, `<b>Новый ивент</b> 7/${STEPS}\n\nСтатус: ${statusLabel(a)}\n\n${ASK.url}`, [[{ text: 'Без ссылки →', callback_data: 'wnourl' }, CANCEL_BTN]]);
+      return edit(env, msg, `${wizardTitle(7, draft)}\n\nСтатус: ${statusLabel(a)}\n\n${ASK.url}`, [[{ text: 'Без ссылки →', callback_data: 'wnourl' }, CANCEL_BTN]]);
     }
 
     case 'wk': {
@@ -750,7 +799,7 @@ async function onCallback(env: Env, cb: CallbackQuery) {
       if (st?.flow !== 'add') return answer(env, cb, 'Это уже неактуально');
       await answer(env, cb);
       await setState(env, chat, { flow: 'add', step: 'venue', draft: { ...st.draft, kind: a as Kind } });
-      return edit(env, msg, `<b>Новый ивент</b> 5/${STEPS}\n\nТип: ${kindLabel(a)}\n\n${ASK.venue}`, [[{ text: 'Без места →', callback_data: 'wnovenue' }, CANCEL_BTN]]);
+      return edit(env, msg, `${wizardTitle(5, st.draft)}\n\nТип: ${kindLabel(a)}\n\n${ASK.venue}`, [[{ text: 'Без места →', callback_data: 'wnovenue' }, CANCEL_BTN]]);
     }
 
     case 'wnovenue': {
@@ -758,7 +807,7 @@ async function onCallback(env: Env, cb: CallbackQuery) {
       if (st?.flow !== 'add') return answer(env, cb, 'Это уже неактуально');
       await answer(env, cb);
       await setState(env, chat, { flow: 'add', step: 'status', draft: { ...st.draft, venue_ru: null, venue_en: null } });
-      return edit(env, msg, `<b>Новый ивент</b> 6/${STEPS}\n\nКак иду?`, [...statusRows('ws:'), [CANCEL_BTN]]);
+      return edit(env, msg, `${wizardTitle(6, st.draft)}\n\nКак иду?`, [...statusRows('ws:'), [CANCEL_BTN]]);
     }
 
     case 'ek':
@@ -772,7 +821,7 @@ async function onCallback(env: Env, cb: CallbackQuery) {
       await updateEvent(env.DB, a, { kind: b as Kind });
       const e = await getEvent(env.DB, a);
       await answer(env, cb, kindLabel(b));
-      return e && edit(env, msg, eventCard(e), eventKb(e.id));
+      return e && edit(env, msg, ...(await eventScreen(env, e)));
     }
 
     case 'et': {
@@ -888,8 +937,8 @@ async function onCallback(env: Env, cb: CallbackQuery) {
       const id = await insertEvent(env.DB, st.draft);
       await clearState(env, chat);
       await answer(env, cb, 'Сохранено');
-      const e = await getEvent(env.DB, id);
-      return edit(env, msg, `Добавило ✅ На сайте появится в течение минуты.\n\n${eventCard(e!)}`, eventKb(id));
+      const [t, kb] = await eventScreen(env, (await getEvent(env.DB, id))!);
+      return edit(env, msg, `Добавило ✅ На сайте появится в течение минуты.\n\n${t}`, kb);
     }
 
     default:

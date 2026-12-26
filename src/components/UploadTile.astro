@@ -6,7 +6,7 @@
 import { env } from 'cloudflare:workers';
 import Icon from './Icon.astro';
 import { useTranslations, ui, type Lang, type UiKey } from '../i18n/ui';
-import { loc } from '../data/mock';
+import { loc, type EventItem } from '../data/mock';
 import { getEvents } from '../lib/data';
 import { CHARACTERS, ART_TYPES } from '../lib/media-core';
 
@@ -22,11 +22,18 @@ const isPhoto = kind === 'photo';
 
 // Ивенты, с которых могут быть фото: уже начавшиеся, свежие сверху
 const today = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-const events = isPhoto ? (await getEvents()).filter((e) => e.start && e.start <= today).reverse() : [];
+// Подивенты идут сразу под своим коном
+type Option = EventItem & { parent?: EventItem };
+const events: Option[] = isPhoto
+  ? (await getEvents())
+      .filter((e) => e.start && e.start <= today)
+      .reverse()
+      .flatMap((e) => [e, ...(e.children ?? []).filter((c) => c.start && c.start <= today).map((c) => ({ ...c, parent: e }))])
+  : [];
 const day = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'en-CA', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\s?г\.$/, '');
 // Многодневный ивент - диапазон дат, иначе один день
-const span = (e: { start?: string; end?: string }) => (e.end && e.end > e.start! ? `${day(e.start!)} – ${day(e.end)}` : day(e.start!));
+const span = (e: { start: string | null; end?: string }) => (e.end && e.end > e.start! ? `${day(e.start!)} – ${day(e.end)}` : day(e.start!));
 
 const siteKey = (env as { TURNSTILE_SITE_KEY?: string }).TURNSTILE_SITE_KEY ?? '';
 // Тексты для скрипта
@@ -92,8 +99,8 @@ const charName = (c: string) => (c === 'both' ? (lang === 'ru' ? 'Оба' : 'Bot
             </button>
             <ul class="picker__menu" role="listbox" aria-labelledby="up-event-label" tabindex="-1" hidden data-picker-menu>
               {events.map((e, i) => (
-                <li role="option" tabindex="-1" data-value={e.id} data-start={e.start} data-end={e.end && e.end > e.start! ? e.end : undefined} aria-selected={i === 0 ? 'true' : 'false'}>
-                  <span class="picker__text"><span class="picker__title">{loc(e.title, lang)}</span><span class="picker__meta">{span(e)} · {loc(e.city, lang)}</span></span>
+                <li role="option" tabindex="-1" data-value={e.id} data-start={e.start} data-end={e.end && e.end > e.start! ? e.end : undefined} aria-selected={i === 0 ? 'true' : 'false'} class:list={{ 'picker__sub': !!e.parent }}>
+                  <span class="picker__text"><span class="picker__title">{loc(e.title, lang)}</span><span class="picker__meta">{e.parent ? loc(e.parent.title, lang) : `${span(e)} · ${loc(e.city, lang)}`}</span></span>
                   <Icon name="check" size={20} />
                 </li>
               ))}
@@ -495,6 +502,7 @@ const charName = (c: string) => (c === 'both' ? (lang === 'ru' ? 'Оба' : 'Bot
     cursor: pointer;
     outline: none;
   }
+  .picker__menu li.picker__sub { padding-left: 32px; }
   .picker__menu li :global(svg) { flex: none; color: var(--md-on-tertiary-container); visibility: hidden; }
   .picker__menu li:hover, .picker__menu li:focus-visible { background: color-mix(in srgb, var(--md-on-surface) 8%, transparent); }
   .picker__menu li[aria-selected='true'] { background: var(--md-tertiary-container); }

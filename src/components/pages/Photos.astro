@@ -6,10 +6,32 @@ import Lightbox, { type ViewerItem } from '../Lightbox.astro';
 import { useTranslations, localizePath, type Lang, type UiKey } from '../../i18n/ui';
 import { loc, locAll, photoCats, type PhotoCategory } from '../../data/mock';
 import { listPhotos } from '../../lib/media';
+import { getEvents } from '../../lib/data';
 
 const { lang } = Astro.props as { lang: Lang };
 const t = useTranslations(lang);
-const photos = await listPhotos();
+const all = await listPhotos();
+
+// ?event=<id> (ссылка «64 фото →» с ивентов): только фото этого ивента.
+// У кона - вместе с подивентами, и чипы, чтобы выбрать один из них. ?only - фото самого кона, без подивентов
+const evId = Astro.url.searchParams.get('event');
+const events = evId ? await getEvents() : [];
+const root = events.find((e) => e.id === evId || e.children?.some((c) => c.id === evId));
+const only = !!root && root.id === evId && Astro.url.searchParams.has('only');
+const inRoot = root ? all.filter((p) => p.eventId === root.id || p.parentId === root.id) : [];
+const photos = !root ? all : root.id === evId && !only ? inRoot : inRoot.filter((p) => p.eventId === evId);
+const photosHref = localizePath('/photos', lang);
+const evChips = (() => {
+  if (!root?.children?.length) return [];
+  const n = (id: string) => inRoot.filter((p) => p.eventId === id).length;
+  const href = (id: string) => `${photosHref}?event=${encodeURIComponent(id)}`;
+  const own = n(root.id);
+  return [
+    { label: t('photos.allEvent'), n: inRoot.length, href: href(root.id), on: root.id === evId && !only },
+    ...root.children.map((c) => ({ label: loc(c.title, lang), n: n(c.id), href: href(c.id), on: c.id === evId })),
+    ...(own && own < inRoot.length ? [{ label: t('photos.general'), n: own, href: `${href(root.id)}&only`, on: only }] : []),
+  ].filter((c) => c.n > 0 || c.on);
+})();
 
 const cats: PhotoCategory[] = ['group', 'full', 'partial', 'kigurumi', 'walks', 'backstage', 'parties'];
 const count = (c: PhotoCategory) => photos.filter((p) => photoCats(p).includes(c)).length;
@@ -34,7 +56,7 @@ const viewer: ViewerItem[] = photos.map((p) => ({
     ...photoCats(p).map((c) => ({ label: t(`cat.${c}` as UiKey) })),
   ],
   fields: [
-    ...(p.event ? [{ label: t('viewer.event'), value: loc(p.event, lang), href: localizePath('/events', lang) + (p.eventId ? `#${p.eventId}` : '') }] : []),
+    ...(p.event ? [{ label: t('viewer.event'), value: [p.parentEvent && loc(p.parentEvent, lang), loc(p.event, lang)].filter(Boolean).join(' · '), href: localizePath('/events', lang) + (p.eventId ? `#${p.eventId}` : '') }] : []),
     { label: t('viewer.photographer'), value: p.photographer?.name ?? t('viewer.unknown'), href: p.photographer?.url, external: true },
     { label: t('viewer.shot'), value: (p.dateEnd ? dateRange(p.date, p.dateEnd) : fullDate(p.date)) + (p.city ? ` · ${loc(p.city, lang)}` : '') },
   ],
@@ -55,6 +77,20 @@ const viewer: ViewerItem[] = photos.map((p) => ({
     </div>
     <UploadTile lang={lang} title={t('photos.upload')} hint={t('photos.uploadHint')} />
   </header>
+
+  {root && (
+    <section class="from-event">
+      <div class="from-event__head">
+        <h2 class="md-title-large">{t('photos.fromEvent')} <a href={`${localizePath('/events', lang)}#${root.id}`}>{loc(root.title, lang)}</a></h2>
+        <a class="link-btn" href={photosHref}>{t('photos.showAll')}</a>
+      </div>
+      {evChips.length > 1 && (
+        <nav class="chip-row chip-row--scroll" aria-label={loc(root.title, lang)}>
+          {evChips.map((c) => <a class:list={['chip', { 'is-selected': c.on }]} href={c.href} aria-current={c.on ? 'page' : undefined}>{c.label} <span class="count">{c.n}</span></a>)}
+        </nav>
+      )}
+    </section>
+  )}
 
   <div class="gallery" data-gallery>
     <label class="search">
@@ -143,7 +179,7 @@ const viewer: ViewerItem[] = photos.map((p) => ({
             data-date={p.date}
             data-added={p.added ?? p.date}
             data-pinned={p.pinned ? '1' : '0'}
-            data-search={`${locAll(p.title)} ${locAll(p.event)} ${p.photographer?.name ?? ''}`.toLowerCase()}
+            data-search={`${locAll(p.title)} ${locAll(p.event)} ${locAll(p.parentEvent)} ${p.photographer?.name ?? ''}`.toLowerCase()}
           >
             <div class:list={['ph', { 'ph--pinned': p.pinned }]} style={`aspect-ratio: 1 / ${p.ratio}`}>
               {p.thumb ? <img class="ph__img" src={p.thumb} alt="" loading="lazy" decoding="async" /> : <Icon name="photo_camera" size={28} />}
@@ -161,7 +197,7 @@ const viewer: ViewerItem[] = photos.map((p) => ({
                   ) : (
                     p.photographer?.name
                   )}
-                  {p.event ? ` · ${loc(p.event, lang)}` : ''}
+                  {p.parentEvent ? ` · ${loc(p.parentEvent, lang)}` : ''}{p.event ? ` · ${loc(p.event, lang)}` : ''}
                 </span>
               </figcaption>
             </div>
@@ -181,6 +217,11 @@ const viewer: ViewerItem[] = photos.map((p) => ({
 </script>
 
 <style>
+  .from-event { display: grid; gap: 12px; padding: 20px 24px; border-radius: 24px; background: var(--md-surface-container-low); }
+  .from-event__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+  .from-event a { text-decoration: none; }
+  .from-event__head h2 a { color: var(--md-primary); }
+  .from-event__head h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
   .gallery { display: flex; flex-direction: column; gap: 24px; }
   .photo[hidden] { display: none; }
   .photo { cursor: zoom-in; border-radius: var(--radius-tile); }

@@ -81,9 +81,10 @@ export const lookEvents = (look: LookRow, char: CharacterRow) =>
     const [all, marked] = await env.DB.batch([
       env.DB.prepare(
         `SELECT id, title_ru, title_en, city_ru, city_en, start_date, end_date, approx_ru, approx_en, sort_key, status, suit, look_id
-         FROM events ORDER BY coalesce(start_date, sort_key)`,
+         FROM events WHERE parent_id IS NULL ORDER BY coalesce(start_date, sort_key)`,
       ),
-      env.DB.prepare(`SELECT event_id FROM event_looks WHERE look_id = ?`).bind(look.id),
+      // образ отмечен на подивенте - значит, был и на самом коне (считаем кон один раз)
+      env.DB.prepare(`SELECT DISTINCT coalesce(e.parent_id, e.id) AS event_id FROM event_looks el JOIN events e ON e.id = el.event_id WHERE el.look_id = ?`).bind(look.id),
     ]);
     const mine = new Set((marked.results as { event_id: string }[]).map((r) => r.event_id));
     const now = today();

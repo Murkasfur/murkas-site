@@ -46,7 +46,7 @@ const s = await loadSettings();
 const today = torontoToday();
 const [{ now }, events, dates, used, counts, manual, errors, cfg] = await Promise.all([
   currentNow(s),
-  listEvents(env.DB),
+  listEvents(env.DB).then((all) => all.filter((e) => !e.parent_id)),
   listSpecialDates(env.DB),
   storageUsed(env.DB),
   env.DB.prepare(

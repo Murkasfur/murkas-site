@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers';
 import { computeNow, type NowSource } from '../now-core';
 import { getWeather } from '../weather';
-import { listEvents, toNowEvent } from '../../../bot/src/events';
+import { listEvents, forNow } from '../../../bot/src/events';
 import type { Settings } from '../settings-core';
 
 export const SOURCE_RU: Record<NowSource, string> = {
@@ -11,5 +11,5 @@ export const SOURCE_RU: Record<NowSource, string> = {
 
 export async function currentNow(s: Settings) {
   const [events, weather] = await Promise.all([listEvents(env.DB), getWeather().catch(() => null)]);
-  return { now: computeNow(new Date(), events.map(toNowEvent), s, weather), weather };
+  return { now: computeNow(new Date(), forNow(events), s, weather), weather };
 }
