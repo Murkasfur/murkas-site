@@ -49,7 +49,7 @@ const saveSettings = (env: Env, s: Settings) => env.SETTINGS.put(SETTINGS_KEY, J
 
 const PAGE_NAMES: Record<PageKey, string> = {
   home: 'Главная', characters: 'Персонажи', fursuits: 'Фурсьюты', events: 'Ивенты',
-  photos: 'Фото', arts: 'Арт', posts: 'Посты', guestbook: 'Гостевая книга', portfolio: 'Портфолио',
+  photos: 'Фото', arts: 'Арт', posts: 'Посты', portfolio: 'Портфолио',
 };
 
 // ---------- тексты ----------

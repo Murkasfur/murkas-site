@@ -12,7 +12,7 @@ const { lang, active } = Astro.props;
 const t = useTranslations(lang);
 const pages = orderedPages(Astro.locals.settings ?? defaultSettings());
 // Иконки пунктов в меню-шторке на телефоне
-const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette', guestbook: 'chat', portfolio: 'work' } as const;
+const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette', portfolio: 'work' } as const;
 ---
 
 <header class="container topbar-wrap">
@@ -98,7 +98,7 @@ const icons = { home: 'home', characters: 'person', fursuits: 'pets', posts: 'ar
   .topbar {
     position: relative;
     display: grid;
-    /* меню по центру, бренд и кнопки делят остаток: так девять пунктов влезают */
+    /* меню по центру, бренд и кнопки делят остаток: так все пункты помещаются */
     grid-template-columns: minmax(90px, 1fr) auto minmax(90px, 1fr);
     align-items: center;
     min-height: 64px;

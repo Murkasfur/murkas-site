@@ -13,7 +13,7 @@ export const site = {
   now: { ru: 'Отдыхаю', en: 'Chilling' },
 };
 
-export type PageKey = 'home' | 'characters' | 'fursuits' | 'posts' | 'events' | 'photos' | 'arts' | 'guestbook' | 'portfolio';
+export type PageKey = 'home' | 'characters' | 'fursuits' | 'posts' | 'events' | 'photos' | 'arts' | 'portfolio';
 export type PageStatus = 'live' | 'wip';
 
 /** Порядок = порядок в навбаре. `wip` = страница показывает заглушку «Страница ещё в работе». */
@@ -25,7 +25,6 @@ export const pages: { key: PageKey; path: string; status: PageStatus }[] = [
   { key: 'events', path: '/events', status: 'live' },
   { key: 'photos', path: '/photos', status: 'live' },
   { key: 'arts', path: '/arts', status: 'live' },
-  { key: 'guestbook', path: '/guestbook', status: 'live' },
   { key: 'portfolio', path: '/portfolio', status: 'live' },
 ];
 

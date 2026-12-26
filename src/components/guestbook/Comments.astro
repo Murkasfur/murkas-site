@@ -1,10 +1,9 @@
 ---
-// Гостевая книга /guestbook. Макет Figma «Гостевая книга (сайт)»: сверху форма, под ней записи как комментарии,
-// новые сверху. Запись видна сразу, Роме приходит уведомление в Telegram (бот), скрыть можно там же или в админке.
+// Комментарии внизу главной (внутри это «гостевая книга»). Макет Figma «Комментарии на главной (сайт)»:
+// слева форма, справа записи, новые сверху. Запись видна сразу, Роме приходит уведомление в Telegram (бот), скрыть можно там же или в админке.
 import { env } from 'cloudflare:workers';
-import Page from '../Page.astro';
 import Icon from '../Icon.astro';
-import Entry from '../guestbook/Entry.astro';
+import Entry from './Entry.astro';
 import { ui, useTranslations, localizePath, type Lang, type UiKey } from '../../i18n/ui';
 import { getGbConfig, listEntries } from '../../lib/guestbook';
 import { GB, GB_ICONS } from '../../lib/guestbook-core';
@@ -14,23 +13,21 @@ const { lang } = Astro.props;
 const t = useTranslations(lang);
 const page = Math.min(1000, Math.max(0, Math.floor(Number(Astro.url.searchParams.get('page')) || 0)));
 const [{ entries, more }, cfg] = await Promise.all([listEntries(page), getGbConfig()]);
-const base = localizePath('/guestbook', lang);
+const base = localizePath('/', lang);
 const siteKey = (env as { TURNSTILE_SITE_KEY?: string }).TURNSTILE_SITE_KEY ?? '';
 const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsWith('gb.js.')).map((k) => [k.slice(6), t(k as UiKey)]));
 ---
 
-<Page lang={lang} page="guestbook" title={`${t('gb.title')} · Murkas`} description={t('gb.subtitle')}>
-  <header class="gb-head">
-    <a class="gb-back md-label-large" href={localizePath('/', lang)}>← {t('nav.home')}</a>
-    <h1 class="md-display-small">{t('gb.title')}</h1>
-    <p class="md-body-large gb-muted">{t('gb.subtitle')}</p>
-  </header>
+<section class="gb" id="comments" aria-labelledby="comments-title">
+  <div class="gb__intro">
+    <h2 class="md-headline-small" id="comments-title">{t('gb.title')}</h2>
+    <p class="md-body-medium gb-muted">{t('gb.subtitle')}</p>
+  </div>
 
-  <div class="gb">
+  <div class="gb__cols">
     <div class="gb__main">
       {cfg.open ? (
         <form class="gb-card gb-form" novalidate data-gb-form data-lang={lang} data-sitekey={siteKey} data-strings={JSON.stringify(strings)}>
-          <h2 class="md-title-medium">{t('gb.write')}</h2>
           <label class="gb-field">
             <span class="md-body-small">{t('gb.name')}</span>
             <input class="md-body-large" name="name" maxlength={GB.name} required autocomplete="nickname" placeholder={t('gb.namePh')} />
@@ -58,43 +55,31 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
       ) : (
         <p class="gb-card gb-muted md-body-large">{t('gb.closed')}</p>
       )}
-
+    </div>
+    <div class="gb__main">
       <div class="gb__list" data-gb-list>
         {entries.map((e) => <Entry lang={lang} entry={e} />)}
       </div>
       {!entries.length && <p class="gb-empty gb-muted md-body-large" data-empty>{t('gb.empty')}</p>}
-      {more && <a class="md-btn md-btn--tonal gb-more" href={`${base}?page=${page + 1}`} data-gb-more>{t('common.loadMore')}</a>}
+      {more && <a class="md-btn md-btn--tonal gb-more" href={`${base}?page=${page + 1}#comments`} data-gb-more>{t('common.loadMore')}</a>}
     </div>
-
-    <aside class="gb-card gb__side">
-      <h2 class="md-title-medium">{t('gb.how')}</h2>
-      <ul class="md-body-medium gb-muted">
-        <li>{t('gb.how1')}</li>
-        <li>{t('gb.how2')}</li>
-        <li>{t('gb.how3')}</li>
-      </ul>
-    </aside>
   </div>
   <template data-gb-tpl><Entry lang={lang} /></template>
-</Page>
+</section>
 
 <script>
   import '../../scripts/guestbook';
 </script>
 
 <style is:global>
-  .gb-head { display: grid; gap: 8px; }
-  .gb-head h1, .gb-head p { margin: 0; }
-  .gb-back { width: fit-content; color: var(--md-on-surface-variant); text-decoration: none; }
-  .gb-back:hover { color: var(--md-primary); }
   .gb-muted { color: var(--md-on-surface-variant); }
-  .gb { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
-  .gb__main, .gb__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .gb { display: grid; gap: 16px; scroll-margin-top: 24px; }
+  .gb__intro { display: grid; gap: 4px; }
+  .gb__intro h2, .gb__intro p { margin: 0; }
+  .gb__cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; align-items: start; }
+  .gb__main, .gb__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
   .gb__list:empty { display: none; }
   .gb-card, .gb-entry { margin: 0; padding: 20px; border: 1px solid var(--md-outline-variant); border-radius: 24px; background: var(--md-surface-container-lowest); }
-  .gb__side { position: sticky; top: 24px; }
-  .gb-card h2 { margin: 0; }
-  .gb__side ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 
   .gb-form { display: grid; gap: 16px; }
   .gb-field { position: relative; display: block; }
@@ -136,8 +121,7 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
   .gb-empty { margin: 0; padding: 24px; text-align: center; }
   .gb-more { justify-self: center; }
 
-  @media (max-width: 1100px) {
-    .gb { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .gb__side { position: static; }
+  @media (max-width: 900px) {
+    .gb__cols { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   }
 </style>

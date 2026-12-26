@@ -8,7 +8,8 @@ export const GB = {
   name: 40,
   text: 500,
   reply: 500,
-  page: 30,
+  page: 5,
+  adminPage: 30,
   /** Лимиты с одного IP и общий, чтобы бот не завалило уведомлениями */
   perTenMin: 3,
   perDay: 10,

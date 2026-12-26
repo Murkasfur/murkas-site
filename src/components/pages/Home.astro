@@ -5,6 +5,7 @@
 import Page from '../Page.astro';
 import Icon from '../Icon.astro';
 import SocialsCard from '../SocialsCard.astro';
+import Comments from '../guestbook/Comments.astro';
 import { useTranslations, localizePath, type Lang, type UiKey } from '../../i18n/ui';
 import { loc, type EventItem } from '../../data/mock';
 import { getEvents } from '../../lib/data';
@@ -193,6 +194,8 @@ const tiles = await homeTiles((Astro.locals.settings ?? defaultSettings()).home,
       </section>
     </div>
   </div>
+
+  <Comments lang={lang} />
 </Page>
 
 <script>

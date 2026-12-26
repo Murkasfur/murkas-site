@@ -10,12 +10,13 @@ export async function getGbConfig(fresh = false): Promise<GbConfig> {
   return mergeGbConfig(await env.SETTINGS.get(GB_KEY, fresh ? { type: 'json' } : { type: 'json', cacheTtl: 60 }));
 }
 
-/** Лента: новые сверху. admin = вместе со скрытыми */
+/** Лента: новые сверху. admin = вместе со скрытыми и крупнее страницами */
 export async function listEntries(page: number, admin = false): Promise<{ entries: GbEntry[]; more: boolean }> {
+  const size = admin ? GB.adminPage : GB.page;
   const { results } = await env.DB.prepare(
     `SELECT ${COLS} FROM guestbook ${admin ? '' : `WHERE status = 'visible'`} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`,
-  ).bind(GB.page + 1, page * GB.page).all<GbEntry>();
-  return { entries: results.slice(0, GB.page).map((e) => ({ ...e, icon: gbIcon(e.icon) })), more: results.length > GB.page };
+  ).bind(size + 1, page * size).all<GbEntry>();
+  return { entries: results.slice(0, size).map((e) => ({ ...e, icon: gbIcon(e.icon) })), more: results.length > size };
 }
 
 /** Проверка полей до капчи: пустое и слишком длинное не тратит токен Turnstile */
