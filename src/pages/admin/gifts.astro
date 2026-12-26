@@ -1,0 +1,276 @@
+---
+// Вишлист подарков (/gifts): быстрое добавление по ссылкам, правка, порядок, «Подарено».
+// Кто что выбрал, по умолчанию не показываем даже здесь, чтобы не испортить сюрприз (?show=1 открывает).
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, file, putImage, dropImage, oneOf, fmtDateTime } from '../../lib/admin/kit';
+import { fetchMeta } from '../../lib/admin/gift-meta';
+import { loadConfig, secrets, translateLabels } from '../../lib/admin/studio';
+import { getGift, listGifts, listClaims, OWNER_COOKIE } from '../../lib/gifts';
+import { CATEGORIES, STATUSES, isCategory, cleanLink, parsePrice, money, shopName, type GiftRow, type GiftStatus } from '../../lib/gifts-core';
+import { shortId } from '../../lib/media-core';
+
+export const prerender = false;
+const MAX_LINES = 20;
+
+// Этот браузер - хозяйский: на самой странице /gifts ему тоже не покажем, что занято
+Astro.cookies.set(OWNER_COOKIE, '1', { path: '/', httpOnly: true, secure: import.meta.env.PROD, sameSite: 'lax', maxAge: 60 * 60 * 24 * 365 });
+
+const nextPos = async () => ((await env.DB.prepare(`SELECT max(position) AS m FROM gifts`).first<number>('m')) ?? 0) + 1;
+
+async function save(f: FormData, id: string): Promise<{ id: string } | { error: string }> {
+  const old = id === 'new' ? null : await getGift(id);
+  if (id !== 'new' && !old) return { error: 'Такого подарка уже нет' };
+  const title = str(f, 'title', 120);
+  if (!title) return { error: 'Нужно название' };
+  const linkRaw = str(f, 'link', 1000);
+  const link = cleanLink(linkRaw);
+  if (linkRaw && !link) return { error: 'Ссылка должна начинаться с https://' };
+  const priceRaw = str(f, 'price', 20);
+  const price = parsePrice(priceRaw);
+  if (priceRaw && !price) return { error: 'Не разобрало цену, напиши числом: 35 или 34.99' };
+  const shared = f.get('shared') === '1';
+  if (shared && !price) return { error: 'Чтобы скидываться, нужна цена' };
+  const cat = str(f, 'category', 20) ?? 'other';
+  const up = file(f, 'photo');
+  const image = up ? await putImage(up) : f.get('nophoto') === '1' ? null : (old?.image ?? null);
+  const vals = [
+    title, str(f, 'title_en', 120), str(f, 'note', 300), str(f, 'note_en', 300), link, image, price, isCategory(cat) ? cat : 'other',
+    f.get('want') === '1' ? 1 : 0, shared ? 1 : 0, oneOf(str(f, 'status', 10), ['draft', 'live', 'done'] as const) ?? 'draft', str(f, 'done_by', 80),
+  ];
+  const gid = old?.id ?? shortId(8);
+  if (old) await env.DB.prepare(`UPDATE gifts SET title=?, title_en=?, note=?, note_en=?, link=?, image=?, price=?, category=?, want=?, shared=?, status=?, done_by=? WHERE id=?`).bind(...vals, gid).run();
+  else await env.DB.prepare(`INSERT INTO gifts (title, title_en, note, note_en, link, image, price, category, want, shared, status, done_by, id, position) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(...vals, gid, await nextPos()).run();
+  if (old?.image && old.image !== image) await dropImage(old.image);
+  return { id: gid };
+}
+
+const res = await handlePost(Astro, {
+  // ссылки и просто слова, по одной вещи на строку
+  async quick(f) {
+    const lines = [...new Set((str(f, 'lines', 8000) ?? '').split('\n').map((l) => l.trim()).filter(Boolean))];
+    if (!lines.length) return { ok: false, text: 'Напиши хотя бы одну вещь' };
+    if (lines.length > MAX_LINES) return { ok: false, text: `За раз не больше ${MAX_LINES} строк` };
+    const status = f.get('live') === '1' ? 'live' : 'draft';
+    const items = await Promise.all(lines.map(async (l) => {
+      const url = /https?:\/\/\S+/.exec(l)?.[0];
+      const link = cleanLink(url);
+      if (!link) return { title: l.slice(0, 120), link: null, image: null, price: null };
+      const m = await fetchMeta(link);
+      const own = l.replace(url!, '').trim(); // «плед https://…»: своё название важнее
+      return { ...m, title: (own || m.title).slice(0, 120), link };
+    }));
+    const pos = await nextPos();
+    await env.DB.batch(items.map((g, i) =>
+      env.DB.prepare(`INSERT INTO gifts (id, title, link, image, price, status, position) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(shortId(8), g.title, g.link, g.image, g.price, status, pos + i)));
+    const poor = items.filter((g) => g.link && !g.image).length;
+    return `Добавило: ${items.length}${status === 'draft' ? ', пока в черновиках' : ''}${poor ? `. Без фото: ${poor}, магазин его не отдал` : ''}`;
+  },
+  async save(f, id) {
+    const r = await save(f, id);
+    return 'error' in r ? { ok: false, text: r.error } : 'Сохранило';
+  },
+  async translate(f, id) {
+    const r = await save(f, id);
+    if ('error' in r) return { ok: false, text: r.error };
+    const g = (await getGift(r.id))!;
+    const [t, n] = await translateLabels(await loadConfig(), [g.title, g.note ?? '']);
+    await env.DB.prepare(`UPDATE gifts SET title_en = ?, note_en = ? WHERE id = ?`).bind(t.slice(0, 120), g.note ? n.slice(0, 300) : null, g.id).run();
+    return 'Сохранило и перевело на английский';
+  },
+  // заполнить пустые фото и цену со страницы магазина
+  async refetch(f, id) {
+    const r = await save(f, id);
+    if ('error' in r) return { ok: false, text: r.error };
+    const g = (await getGift(r.id))!;
+    if (!g.link) return { ok: false, text: 'Сначала вставь ссылку' };
+    const m = await fetchMeta(g.link);
+    if (!m.image && !m.price) return { ok: false, text: 'Магазин не отдал данные, добавь фото и цену руками' };
+    await env.DB.prepare(`UPDATE gifts SET image = coalesce(?, image), price = coalesce(price, ?) WHERE id = ?`).bind(m.image, m.price, g.id).run();
+    if (m.image && g.image) await dropImage(g.image);
+    return `Взяло из магазина: ${[m.image && 'фото', m.price && !g.price && 'цена'].filter(Boolean).join(' и ') || 'ничего нового'}`;
+  },
+  async publish() {
+    const r = await env.DB.prepare(`UPDATE gifts SET status = 'live' WHERE status = 'draft'`).run();
+    return `Теперь на странице: ${r.meta.changes}`;
+  },
+  async order(f) {
+    const ids = String(f.get('order') ?? '').split(',').filter(Boolean);
+    if (ids.length) await env.DB.batch(ids.map((id, i) => env.DB.prepare(`UPDATE gifts SET position = ? WHERE id = ?`).bind(i + 1, id)));
+    return 'Порядок обновлён';
+  },
+  async del(_f, id) {
+    const g = await getGift(id);
+    if (!g) return 'Уже удалено';
+    await env.DB.batch([env.DB.prepare(`DELETE FROM gift_claims WHERE gift_id = ?`).bind(id), env.DB.prepare(`DELETE FROM gifts WHERE id = ?`).bind(id)]);
+    await dropImage(g.image);
+    return `Удалило: ${g.title}`;
+  },
+  async unclaim(_f, id) {
+    await env.DB.prepare(`DELETE FROM gift_claims WHERE id = ?`).bind(id).run();
+    return 'Бронь снята';
+  },
+});
+if (res) return res;
+
+const show = Astro.url.searchParams.get('show') === '1';
+const [gifts, claims] = await Promise.all([listGifts(true), show ? listClaims() : []]);
+const drafts = gifts.filter((g) => g.status === 'draft').length;
+const canTranslate = secrets().deepseek;
+const blank: GiftRow = { id: 'new', title: '', title_en: null, note: null, note_en: null, link: null, image: null, price: null, category: 'other', want: 0, shared: 0, status: 'live', done_by: null, position: 0 };
+const sub = (g: GiftRow) => [g.price && `≈ ${money(g.price)}`, shopName(g.link), g.shared && 'скидываются', g.want && 'очень хочу'].filter(Boolean).join(' • ') || 'Без цены и ссылки';
+---
+
+<AdminLayout title="Вишлист" active="gifts" subtitle="Подарки на странице /gifts. Кто что выбрал, скрыто, пока не откроешь сюрпризы.">
+  <section class="gfa">
+    <div class="gfa-side">
+      <form method="post" class="adm-card" id="gfa-quick">
+        <h2>Быстро добавить</h2>
+        <p class="adm-sub">Вставь ссылку или пару слов, по одной вещи на строку. Название, фото и цену попробую взять со страницы магазина.</p>
+        <textarea class="adm-soft" name="lines" rows="5" required aria-label="Ссылки или названия" placeholder={'https://www.etsy.com/…\nплед с арбузами\nхороший фен для меха'}></textarea>
+        <label class="adm-toggle"><span>Сразу на страницу<small>Иначе попадут в черновики</small></span><span class="adm-switch"><input type="checkbox" name="live" value="1" /><span class="adm-switch__track" /></span></label>
+        <div class="adm-actions"><button class="md-btn md-btn--filled" name="_action" value="quick"><Icon name="add" />Добавить всё</button></div>
+      </form>
+
+      <div class="adm-card">
+        <h2>Сюрпризы</h2>
+        {show ? (
+          <>
+            {claims.length ? (
+              <form method="post" class="adm-list">
+                {claims.map((c) => {
+                  const g = gifts.find((x) => x.id === c.gift_id);
+                  return (
+                    <div class="adm-row adm-row--lined">
+                      <span class="adm-row__main"><b>{c.name ?? 'Аноним'}</b><small>{g?.title}{c.amount ? ` • ${money(c.amount)}` : ''} • {fmtDateTime(c.created_at)}</small></span>
+                      <button class="adm-iconbtn is-danger" name="_action" value={`unclaim:${c.id}`} title="Снять бронь" data-confirm="Снять эту бронь? Подарок снова станет свободным"><Icon name="close" size={18} /></button>
+                    </div>
+                  );
+                })}
+              </form>
+            ) : <p class="adm-sub">Пока никто ничего не выбрал</p>}
+            <div class="adm-actions"><a class="md-btn md-btn--outlined" href="/admin/gifts"><Icon name="visibility_off" size={20} />Спрятать</a></div>
+          </>
+        ) : (
+          <>
+            <p class="adm-sub">Здесь видно, кто что дарит. Пока не нажмёшь, ничего не покажу, даже есть ли там кто-то.</p>
+            <div class="adm-actions"><a class="md-btn md-btn--outlined" href="?show=1" id="gfa-show"><Icon name="visibility" size={20} />Показать, кто что дарит</a></div>
+          </>
+        )}
+      </div>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card__head">
+        <div><h2>Подарки</h2><p class="adm-sub">Порядок здесь = порядок на странице</p></div>
+        <a class="md-btn md-btn--filled" href="#new-gift" id="gfa-new"><Icon name="add" />Новый подарок</a>
+      </div>
+      {drafts > 0 && (
+        <form method="post" class="adm-soft-box gfa-drafts"><span>Черновиков: {drafts}. Их видишь только ты.</span><button class="md-btn md-btn--tonal md-btn--sm" name="_action" value="publish">Показать все на странице</button></form>
+      )}
+      <form method="post" id="gfa-order"><input type="hidden" name="_action" value="order" /><input type="hidden" name="order" /></form>
+      <div class="gfa-list" id="gfa-list">
+        {[...gifts, blank].map((g) => {
+          const isNew = g.id === 'new';
+          return (
+            <details class:list={['gfa-item', { 'is-new': isNew }]} id={isNew ? 'new-gift' : undefined} data-key={isNew ? undefined : g.id}>
+              <summary class="gfa-row">
+                {isNew ? <span class="adm-row__main"><b>Новый подарок</b></span> : (
+                  <>
+                    <span class="adm-drag" data-drag title="Перетащи, чтобы поменять порядок"><Icon name="drag_indicator" size={20} /></span>
+                    <span class="gfa-img">{g.image ? <img src={`/media/${g.image}?w=400`} alt="" loading="lazy" /> : <Icon name="celebration" size={20} />}</span>
+                    <span class="adm-row__main"><b>{g.title}</b><small>{sub(g)}</small></span>
+                    <span class:list={['adm-pill', { 'is-ok': g.status === 'live', 'is-white': g.status === 'draft', 'is-warn': g.status === 'done' }]}>{STATUSES[g.status]}</span>
+                    <span class="adm-iconbtn"><Icon name="edit" size={22} /></span>
+                  </>
+                )}
+              </summary>
+              <form method="post" enctype="multipart/form-data" class="adm-form gfa-edit">
+                <div class="adm-fields adm-fields--2">
+                  <label class="adm-field"><span>Название</span><input class="adm-input" name="title" maxlength="120" required value={g.title} /></label>
+                  <label class="adm-field"><span>Название EN</span><input class="adm-input" name="title_en" maxlength="120" value={g.title_en ?? ''} /></label>
+                  <label class="adm-field"><span>Заметка: размер, цвет, модель</span><textarea name="note" maxlength="300" rows="2">{g.note ?? ''}</textarea></label>
+                  <label class="adm-field"><span>Заметка EN</span><textarea name="note_en" maxlength="300" rows="2">{g.note_en ?? ''}</textarea></label>
+                </div>
+                <div class="adm-fields">
+                  <label class="adm-field"><span>Ссылка на магазин</span><input class="adm-input" name="link" type="url" maxlength="1000" value={g.link ?? ''} placeholder="https://…" /></label>
+                  <label class="adm-field"><span>Цена, CAD</span><input class="adm-input" name="price" inputmode="decimal" maxlength="20" value={g.price ? String(g.price / 100) : ''} placeholder="35" /></label>
+                  <label class="adm-field"><span>Категория</span><select name="category">{Object.entries(CATEGORIES).map(([k, v]) => <option value={k} selected={g.category === k}>{v.ru}</option>)}</select></label>
+                </div>
+                <div class="gfa-photo">
+                  {g.image && <img src={`/media/${g.image}?w=400`} alt="" loading="lazy" />}
+                  <label class="adm-field"><span class="gfa-filelabel">{g.image ? 'Заменить фото' : 'Фото'}</span><input type="file" name="photo" accept="image/*" /></label>
+                  {g.image && <label class="adm-check"><input type="checkbox" name="nophoto" value="1" />Убрать фото</label>}
+                </div>
+                <label class="adm-toggle"><span>Очень хочу<small>Метка с сердечком на карточке</small></span><span class="adm-switch"><input type="checkbox" name="want" value="1" checked={!!g.want} /><span class="adm-switch__track" /></span></label>
+                <label class="adm-toggle"><span>Можно скинуться<small>Друзья обещают суммы, пока не наберётся вся цена. Деньги сайт не принимает</small></span><span class="adm-switch"><input type="checkbox" name="shared" value="1" checked={!!g.shared} /><span class="adm-switch__track" /></span></label>
+                <div class="adm-chips">
+                  {(Object.keys(STATUSES) as GiftStatus[]).map((s) => <label class="adm-chip"><input type="radio" name="status" value={s} checked={g.status === s} />{STATUSES[s]}</label>)}
+                </div>
+                <label class="adm-field gfa-by"><span>Кто подарил (покажу в «Уже подарили»)</span><input class="adm-input" name="done_by" maxlength="80" value={g.done_by ?? ''} /></label>
+                <div class="adm-actions adm-actions--end">
+                  {!isNew && <button class="md-btn md-btn--text" name="_action" value={`del:${g.id}`} formnovalidate data-confirm={`Удалить «${g.title}»? Если его кто-то уже выбрал, бронь тоже пропадёт`}>Удалить</button>}
+                  {!isNew && g.link && <button class="md-btn md-btn--text" name="_action" value={`refetch:${g.id}`}>Взять фото и цену</button>}
+                  {canTranslate && <button class="md-btn md-btn--text" name="_action" value={`translate:${g.id}`}>Сохранить и перевести</button>}
+                  <button class="md-btn md-btn--filled" name="_action" value={`save:${g.id}`}>{isNew ? 'Добавить' : 'Сохранить'}</button>
+                </div>
+              </form>
+            </details>
+          );
+        })}
+      </div>
+      {!gifts.length && <div class="adm-empty">Пока пусто. Накидай слева всё, что вспомнишь, разберёшь потом</div>}
+      <p class="adm-sub"><a href="/ru/gifts" target="_blank" rel="noopener">Открыть страницу</a></p>
+    </div>
+  </section>
+
+  <style is:global>
+    .gfa { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; align-items: start; }
+    .gfa-side { display: grid; gap: 16px; }
+    .gfa-drafts { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; font: 400 14px/20px var(--font-plain); }
+    .gfa-list { display: grid; gap: 12px; }
+    .gfa-item { border-radius: 12px; background: var(--md-surface-container-high); }
+    .gfa-item.is-new:not([open]) { display: none; }
+    .gfa-item.is-new { background: var(--md-surface-container-lowest); border: 1px dashed var(--md-outline); }
+    .gfa-item > summary { list-style: none; cursor: pointer; }
+    .gfa-item > summary::-webkit-details-marker { display: none; }
+    .gfa-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 4px 12px 4px 16px; }
+    .gfa-img { display: grid; place-items: center; flex: none; width: 44px; height: 44px; overflow: hidden; border-radius: 10px; background: var(--md-surface-container-lowest); color: var(--md-on-surface-variant); }
+    .gfa-img img { width: 100%; height: 100%; object-fit: cover; }
+    .gfa-edit { padding: 8px 16px 16px; }
+    .gfa-item:not(.is-new) .gfa-edit { --fld-bg: var(--md-surface-container-high); }
+    .gfa-item:not(.is-new) :is(.adm-input, textarea, select) { background-color: var(--md-surface-container-high); }
+    .gfa-edit textarea { min-height: 84px; }
+    .gfa-photo { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+    .gfa-photo img { width: 88px; height: 88px; object-fit: contain; border-radius: 12px; background: #fff; }
+    .gfa-photo .adm-field > .gfa-filelabel { position: static; padding: 0; background: none; }
+    .gfa-edit:not(:has([name='status'][value='done']:checked)) .gfa-by { display: none; }
+    @media (max-width: 1100px) { .gfa { grid-template-columns: 1fr; } }
+    @media (max-width: 600px) {
+      .gfa-row { gap: 10px; padding-left: 8px; }
+      .gfa-row .adm-pill { display: none; }
+    }
+  </style>
+  <script>
+    import { sortable } from '../../lib/admin/sortable';
+    const list = document.getElementById('gfa-list')!;
+    const order = document.getElementById('gfa-order') as HTMLFormElement;
+    sortable(list, (keys) => {
+      order.querySelector<HTMLInputElement>('[name=order]')!.value = keys.join(',');
+      order.requestSubmit();
+    });
+    // ручка не должна раскрывать строку
+    list.querySelectorAll('[data-drag]').forEach((h) => h.addEventListener('click', (e) => e.preventDefault()));
+    document.getElementById('gfa-new')!.addEventListener('click', (e) => {
+      const d = document.getElementById('new-gift') as HTMLDetailsElement;
+      e.preventDefault();
+      d.open = true;
+      d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      d.querySelector<HTMLInputElement>('[name=title]')?.focus({ preventScroll: true });
+    });
+    document.getElementById('gfa-show')?.addEventListener('click', (e) => {
+      if (!window.confirm('Точно открыть? Сюрприз уже не вернуть')) e.preventDefault();
+    });
+  </script>
+</AdminLayout>
