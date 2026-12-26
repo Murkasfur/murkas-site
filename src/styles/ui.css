@@ -363,7 +363,7 @@ img { display: block; max-width: 100%; }
 /* ---------- Прилипшая шапка ----------
    --topbar-h: сколько экрана она занимает сверху; под неё отступают остальные «липкие» блоки и якоря */
 :root { --topbar-h: 72px; }
-@media (max-width: 600px) { :root { --topbar-h: 64px; } }
+@media (max-width: 760px) { :root { --topbar-h: 112px; } }
 html.is-immersive { --topbar-h: 0px; }
 /* карта не должна наезжать на шапку своими слоями */
 .leaflet-container { isolation: isolate; z-index: 0; }
@@ -393,6 +393,9 @@ html[data-vt='morph'] .page-header { view-transition-name: morph; }
 ::view-transition-group(topbar) { animation: none; }
 ::view-transition-old(topbar) { display: none; }
 ::view-transition-new(topbar) { animation: none; }
+::view-transition-group(nav-pill) { animation-duration: 450ms; animation-timing-function: var(--vt-emph); }
+::view-transition-old(nav-pill) { display: none; }
+::view-transition-new(nav-pill) { animation: none; }
 ::view-transition-old(menu) { animation: 260ms var(--vt-accel) both vt-fade-out; }
 
 ::view-transition-group(cursor) { animation: none; }
