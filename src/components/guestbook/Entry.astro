@@ -1,11 +1,11 @@
 ---
-// Одна запись гостевой книги. Без entry - пустая заготовка для скрипта (новая запись сразу после отправки).
+// Один комментарий или ответ. Без entry - пустая заготовка для скрипта (новая запись сразу после отправки).
 import Icon from '../Icon.astro';
 import { useTranslations, type Lang } from '../../i18n/ui';
 import type { GbEntry } from '../../lib/guestbook-core';
 
-interface Props { lang: Lang; entry?: GbEntry }
-const { lang, entry: e } = Astro.props;
+interface Props { lang: Lang; entry?: GbEntry; canReply?: boolean }
+const { lang, entry: e, canReply = true } = Astro.props;
 const t = useTranslations(lang);
 
 const TZ = 'America/Toronto';
@@ -40,4 +40,16 @@ const when = (s: string) => {
       <p class="md-body-medium gb-entry__text">{e.reply}</p>
     </div>
   )}
+  <footer class="gb-acts">
+    <button type="button" class="gb-pill" data-gb-like aria-pressed="false" aria-label={t('gb.like')} title={t('gb.like')}>
+      <Icon name="favorite_border" size={18} class="gb-off" /><Icon name="favorite" size={18} class="gb-on" />
+      <span class="md-label-large" data-e-likes>{e?.likes ?? 0}</span>
+    </button>
+    {canReply && (
+      <button type="button" class="gb-pill" data-gb-reply><Icon name="reply" size={18} /><span class="md-label-large">{t('gb.reply')}</span></button>
+    )}
+    <span class="gb-views md-body-small gb-muted" title={t('gb.views')}>
+      <Icon name="visibility" size={18} /><span class="gb-sr">{t('gb.views')}:</span> <span data-e-views>{e?.views ?? 0}</span>
+    </span>
+  </footer>
 </article>

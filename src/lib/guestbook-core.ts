@@ -10,6 +10,8 @@ export const GB = {
   reply: 500,
   page: 5,
   adminPage: 30,
+  /** сколько ответов под комментариями грузим на одну страницу */
+  replies: 200,
   /** Лимиты с одного IP и общий, чтобы бот не завалило уведомлениями */
   perTenMin: 3,
   perDay: 10,
@@ -25,7 +27,14 @@ export type GbEntry = {
   status: 'visible' | 'hidden';
   reply: string | null;
   created_at: string;
+  /** null - комментарий верхнего уровня, иначе id комментария, под которым ответ */
+  parent_id: string | null;
+  likes: number;
+  views: number;
 };
+
+/** Комментарий с ответами под ним, новые сверху */
+export type GbThread = GbEntry & { replies: GbEntry[] };
 
 /** Настройки из админки, KV `guestbook` */
 export type GbConfig = { open: boolean; notify: boolean };

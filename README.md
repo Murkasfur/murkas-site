@@ -119,7 +119,7 @@ npx wrangler r2 bucket create murkas-media
 npm run db:migrate
 ```
 
-API: `GET /api/health`, `GET /api/events`, `POST /api/upload/batch`, `PUT /api/upload/file`, `POST /api/upload/finish`, `POST /api/guestbook`
+API: `GET /api/health`, `GET /api/events`, `POST /api/upload/batch`, `PUT /api/upload/file`, `POST /api/upload/finish`, `POST /api/guestbook`, `POST /api/guestbook/like`, `POST /api/guestbook/view`
 
 ### 🌐 Domains
 
