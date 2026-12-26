@@ -1,0 +1,108 @@
+---
+// Комментарии с главной (они появляются на сайте сразу). Справа выбранный (?id=): ответ от Murkas,
+// скрыть или вернуть, удалить. Ниже настройки: принимать ли новые записи и слать ли уведомления в Telegram.
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, fmtDateTime } from '../../lib/admin/kit';
+import { getGbConfig, listEntries } from '../../lib/guestbook';
+import { GB, GB_KEY, gbIcon, type GbEntry } from '../../lib/guestbook-core';
+
+export const prerender = false;
+
+const getRow = (id: string) => env.DB.prepare(`SELECT * FROM guestbook WHERE id = ?`).bind(id).first<GbEntry>();
+const page = Math.max(0, Math.floor(Number(Astro.url.searchParams.get('page')) || 0));
+const url = (id?: string, p = page) => {
+  const u = new URLSearchParams();
+  if (id) u.set('id', id);
+  if (p) u.set('page', String(p));
+  return `/admin/guestbook${u.size ? `?${u}` : ''}`;
+};
+
+const res = await handlePost(Astro, {
+  async reply(f) {
+    const id = String(f.get('id') ?? '');
+    const text = str(f, 'reply', GB.reply);
+    const r = await env.DB.prepare(`UPDATE guestbook SET reply = ?1, replied_at = CASE WHEN ?1 IS NULL THEN NULL ELSE datetime('now') END WHERE id = ?2`).bind(text, id).run();
+    if (!r.meta.changes) return { ok: false, text: 'Такого комментария уже нет' };
+    return text ? 'Ответ на сайте' : 'Ответ убран';
+  },
+  async status(f, arg) {
+    const st = arg === 'hidden' ? 'hidden' : 'visible';
+    const r = await env.DB.prepare(`UPDATE guestbook SET status = ? WHERE id = ?`).bind(st, String(f.get('id') ?? '')).run();
+    if (!r.meta.changes) return { ok: false, text: 'Такого комментария уже нет' };
+    return st === 'hidden' ? 'Скрыто, на сайте его больше нет' : 'Комментарий снова на сайте';
+  },
+  async delete(f) {
+    await env.DB.prepare(`DELETE FROM guestbook WHERE id = ?`).bind(String(f.get('id') ?? '')).run();
+    return { text: 'Комментарий удалён', to: url() };
+  },
+  async config(f) {
+    await env.SETTINGS.put(GB_KEY, JSON.stringify({ open: f.get('open') === '1', notify: f.get('notify') === '1' }));
+    return 'Сохранило, на сайте в течение минуты';
+  },
+});
+if (res) return res;
+
+const { entries, more } = await listEntries(page, true);
+const cfg = await getGbConfig(true);
+const selId = Astro.url.searchParams.get('id');
+const sel = selId ? await getRow(selId) : null;
+---
+
+<AdminLayout title="Комментарии" active="guestbook" subtitle="Комментарии с главной появляются на сайте сразу. Здесь можно ответить, скрыть или удалить.">
+  <a slot="actions" class="md-btn md-btn--tonal" href="/ru#comments" target="_blank" rel="noopener">Открыть на сайте</a>
+  <div class="adm-split">
+    <div class="adm-rows">
+      {entries.map((e) => (
+        <a class:list={['adm-item', { 'is-selected': sel?.id === e.id }]} href={url(e.id)}>
+          <span class="adm-ico"><Icon name={e.icon} size={22} /></span>
+          <span class="adm-row__main">
+            <span class="md-title-small">{e.name}</span>
+            <span class="adm-row__sub gb-cut">{e.text}</span>
+            <span class="adm-row__sub">{fmtDateTime(e.created_at)}{e.reply ? ' • есть ответ' : ''}</span>
+          </span>
+          {e.status === 'hidden' && <span class="adm-pill">Скрыт</span>}
+        </a>
+      ))}
+      {!entries.length && <p class="adm-empty">{page ? 'Дальше комментариев нет.' : 'Комментариев пока нет. Как только кто-то напишет, бот пришлёт уведомление.'}</p>}
+      {(page > 0 || more) && (
+        <div class="adm-actions">
+          {page > 0 && <a class="md-btn md-btn--outlined" href={url(undefined, page - 1)}>Новее</a>}
+          {more && <a class="md-btn md-btn--outlined" href={url(undefined, page + 1)}>Раньше</a>}
+        </div>
+      )}
+    </div>
+
+    <aside class="gb-aside">
+      {sel && (
+        <form method="post" class="adm-card">
+          <input type="hidden" name="id" value={sel.id} />
+          <div class="adm-card__head">
+            <h2>{sel.name}</h2>
+            {sel.status === 'hidden' && <span class="adm-pill">Скрыт</span>}
+          </div>
+          <p class="gb-full">{sel.text}</p>
+          <label class="adm-field" style="margin-top:8px"><span>Ответ от Murkas</span><textarea name="reply" rows="3" maxlength={GB.reply} placeholder="Пусто - без ответа">{sel.reply ?? ''}</textarea></label>
+          <div class="adm-actions">
+            <button class="md-btn md-btn--filled" name="_action" value="reply">{sel.reply ? 'Сохранить' : 'Ответить'}</button>
+            {sel.status === 'visible' ? <button class="md-btn md-btn--text" name="_action" value="status:hidden">Скрыть</button> : <button class="md-btn md-btn--text" name="_action" value="status:visible">Вернуть</button>}
+            <button class="md-btn md-btn--text" name="_action" value="delete" data-confirm="Удалить комментарий насовсем? Если просто убрать с сайта, хватит «Скрыть».">Удалить</button>
+          </div>
+        </form>
+      )}
+      <form method="post" class="adm-card">
+        <h2>Настройки</h2>
+        <label class="adm-toggle"><span>Принимать новые комментарии<small>Выключи, и на главной останутся только старые</small></span><span class="adm-switch"><input type="checkbox" name="open" value="1" checked={cfg.open} /><span class="adm-switch__track" /></span></label>
+        <label class="adm-toggle"><span>Уведомлять меня в Telegram<small>Бот пишет о каждом новом комментарии, там же кнопка «Скрыть»</small></span><span class="adm-switch"><input type="checkbox" name="notify" value="1" checked={cfg.notify} /><span class="adm-switch__track" /></span></label>
+        <div class="adm-actions adm-actions--end"><button class="md-btn md-btn--filled" name="_action" value="config">Сохранить</button></div>
+      </form>
+    </aside>
+  </div>
+</AdminLayout>
+
+<style>
+  .gb-aside { display: grid; gap: 16px; }
+  .gb-cut { white-space: nowrap; }
+  .gb-full { font: 400 14px/20px var(--font-plain); white-space: pre-line; overflow-wrap: anywhere; }
+</style>

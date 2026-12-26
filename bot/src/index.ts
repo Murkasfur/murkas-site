@@ -5,6 +5,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { Env } from './env';
 import { notifyBatch } from './media';
+import { notifyGuestbook } from './guestbook';
 import { api, type Update } from './tg';
 import { handleUpdate } from './bot';
 
@@ -68,5 +69,9 @@ export class BotRPC extends WorkerEntrypoint<Env> {
   async notifyBatch(batchId: string) {
     // отвечаем сайту сразу, а превью и кнопки отправляются в фоне
     this.ctx.waitUntil(notifyBatch(this.env, batchId).catch((e) => console.error('notifyBatch failed', e)));
+  }
+
+  async notifyGuestbook(id: string) {
+    this.ctx.waitUntil(notifyGuestbook(this.env, id).catch((e) => console.error('notifyGuestbook failed', e)));
   }
 }

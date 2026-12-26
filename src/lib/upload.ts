@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { getSettings } from './settings';
 import { LIMITS, CHARACTERS, PHOTO_CATEGORIES, ART_TYPES, isHttps, storageUsed, type Kind, type BatchMeta } from './media-core';
 
-type Env = typeof env & { TURNSTILE_SECRET?: string; BOT?: { notifyBatch(id: string): Promise<void> } };
+type Env = typeof env & { TURNSTILE_SECRET?: string; BOT?: { notifyBatch(id: string): Promise<void>; notifyGuestbook(id: string): Promise<void> } };
 export const ENV = env as Env;
 
 export class UploadError extends Error {

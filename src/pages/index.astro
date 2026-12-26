@@ -1,5 +1,7 @@
 ---
 import Home from '../components/pages/Home.astro';
+// без кэша: гость обновил страницу и сразу видит свой комментарий
+Astro.response.headers.set('Cache-Control', 'private, no-cache');
 ---
 
 <Home lang="en" />

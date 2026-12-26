@@ -14,6 +14,7 @@ import {
 } from './events';
 import { charactersCommand, charText, charFile, charCallback, type CharState } from './characters';
 import { datesCommand, datesText, datesCallback, type DateState } from './dates';
+import { guestbookCallback } from './guestbook';
 
 // ---------- состояние диалога (таблица bot_state) ----------
 
@@ -48,7 +49,7 @@ const saveSettings = (env: Env, s: Settings) => env.SETTINGS.put(SETTINGS_KEY, J
 
 const PAGE_NAMES: Record<PageKey, string> = {
   home: 'Главная', characters: 'Персонажи', fursuits: 'Фурсьюты', events: 'Ивенты',
-  photos: 'Фото', arts: 'Арт', portfolio: 'Портфолио',
+  photos: 'Фото', arts: 'Арт', posts: 'Посты', portfolio: 'Портфолио',
 };
 
 // ---------- тексты ----------
@@ -691,6 +692,7 @@ async function onCallback(env: Env, cb: CallbackQuery) {
   const [kind, a, b] = data.split(':');
   if (kind === 'ch') return charCallback(env, cb);
   if (kind === 'sd') return datesCallback(env, cb);
+  if (kind === 'gb') return guestbookCallback(env, cb);
 
   switch (kind) {
     case 'x':
