@@ -6,7 +6,7 @@ import type { GbEntry } from '../../src/lib/guestbook-core';
 const getEntry = (env: Env, id: string) => env.DB.prepare(`SELECT * FROM guestbook WHERE id = ?`).bind(id).first<GbEntry>();
 
 const entryText = (e: GbEntry) =>
-  `💬 <b>${e.status === 'hidden' ? 'Комментарий скрыт с сайта' : 'Новый комментарий на сайте'}</b>\n\n<b>${esc(e.name)}</b>\n${esc(e.text)}`;
+  `💬 <b>${e.status === 'hidden' ? 'Комментарий скрыт с сайта' : e.parent_id ? 'Новый ответ в комментариях' : 'Новый комментарий на сайте'}</b>\n\n<b>${esc(e.name)}</b>\n${esc(e.text)}`;
 
 const entryKb = (env: Env, e: GbEntry): Keyboard => [
   [

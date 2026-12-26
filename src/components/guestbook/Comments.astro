@@ -5,7 +5,7 @@ import { env } from 'cloudflare:workers';
 import Icon from '../Icon.astro';
 import Entry from './Entry.astro';
 import { ui, useTranslations, localizePath, type Lang, type UiKey } from '../../i18n/ui';
-import { getGbConfig, listEntries } from '../../lib/guestbook';
+import { getGbConfig, listThreads } from '../../lib/guestbook';
 import { GB, GB_ICONS } from '../../lib/guestbook-core';
 
 interface Props { lang: Lang }
@@ -13,11 +13,11 @@ const { lang } = Astro.props;
 const t = useTranslations(lang);
 const page = Math.min(1000, Math.max(0, Math.floor(Number(Astro.url.searchParams.get('page')) || 0)));
 // Без таблицы или при сбое базы пропадает только этот блок: ошибка здесь оборвала бы всю главную
-const data = await Promise.all([listEntries(page), getGbConfig()]).catch((err) => {
+const data = await Promise.all([listThreads(page), getGbConfig()]).catch((err) => {
   console.error('comments failed', err);
   return null;
 });
-const [{ entries, more }, cfg] = data ?? [{ entries: [], more: false }, null];
+const [{ threads, more }, cfg] = data ?? [{ threads: [], more: false }, null];
 const base = localizePath('/', lang);
 const siteKey = (env as { TURNSTILE_SITE_KEY?: string }).TURNSTILE_SITE_KEY ?? '';
 const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsWith('gb.js.')).map((k) => [k.slice(6), t(k as UiKey)]));
@@ -42,6 +42,10 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
             <span class="md-body-small">{t('gb.text')}</span>
             <textarea class="md-body-large" name="text" rows="3" maxlength={GB.text} required placeholder={t('gb.textPh')}></textarea>
           </label>
+          <p class="gb-to md-label-large" data-gb-to hidden>
+            <span data-gb-to-text></span>
+            <button type="button" data-gb-cancel aria-label={t('gb.cancel')} title={t('gb.cancel')}><Icon name="close" size={16} /></button>
+          </p>
           <fieldset class="gb-icons">
             <legend class="md-body-small gb-muted">{t('gb.icon')}</legend>
             {GB_ICONS.map((k, i) => (
@@ -63,11 +67,20 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
       )}
     </div>
     <div class="gb__main">
-      <div class="gb__list" data-gb-list>
-        {entries.map((e) => <Entry lang={lang} entry={e} />)}
+      <div class="gb__scroll">
+        <div class="gb__list" data-gb-list>
+          {threads.map((th) => (
+            <div class="gb-thread" data-thread={th.id}>
+              <Entry lang={lang} entry={th} canReply={cfg.open} />
+              <div class="gb-replies" data-replies>
+                {th.replies.map((r) => <Entry lang={lang} entry={r} canReply={cfg.open} />)}
+              </div>
+            </div>
+          ))}
+        </div>
+        {!threads.length && <p class="gb-empty gb-muted md-body-large" data-empty>{t('gb.empty')}</p>}
+        {more && <a class="md-btn md-btn--tonal gb-more" href={`${base}?page=${page + 1}#comments`} data-gb-more>{t('common.loadMore')}</a>}
       </div>
-      {!entries.length && <p class="gb-empty gb-muted md-body-large" data-empty>{t('gb.empty')}</p>}
-      {more && <a class="md-btn md-btn--tonal gb-more" href={`${base}?page=${page + 1}#comments`} data-gb-more>{t('common.loadMore')}</a>}
     </div>
   </div>
   <template data-gb-tpl><Entry lang={lang} /></template>
@@ -84,7 +97,23 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
   .gb__intro { display: grid; gap: 4px; }
   .gb__intro h2, .gb__intro p { margin: 0; }
   .gb__cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; align-items: start; }
-  .gb__main, .gb__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+  .gb__main, .gb__list, .gb__scroll { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+  /* Лента листается внутри своей рамки: сколько бы ни написали, подвал остаётся рядом */
+  /* relative: иначе скрытые подписи внутри ленты растягивают страницу ниже подвала */
+  .gb__scroll { position: relative; max-height: 640px; overflow-y: auto; scrollbar-width: thin; }
+  .gb-thread, .gb-replies { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .gb-replies { padding-left: 48px; }
+  .gb-replies:empty { display: none; }
+  .gb-acts { display: flex; align-items: center; gap: 8px; }
+  .gb-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--md-outline-variant); border-radius: 999px; background: none; color: var(--md-on-surface-variant); font: inherit; cursor: pointer; }
+  .gb-pill[aria-pressed='true'] { border-color: transparent; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+  .gb-pill .gb-on, .gb-pill[aria-pressed='true'] .gb-off { display: none; }
+  .gb-pill[aria-pressed='true'] .gb-on { display: inline; }
+  .gb-views { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+  .gb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .gb-to { display: flex; align-items: center; gap: 4px; justify-self: start; margin: 0; padding: 4px 4px 4px 12px; border-radius: 8px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); overflow-wrap: anywhere; }
+  .gb-to[hidden] { display: none; }
+  .gb-to button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
   .gb__list:empty { display: none; }
   .gb-card, .gb-entry { margin: 0; padding: 20px; border: 1px solid var(--md-outline-variant); border-radius: 24px; background: var(--md-surface-container-lowest); }
 
@@ -131,5 +160,7 @@ const strings = Object.fromEntries(Object.keys(ui[lang]).filter((k) => k.startsW
 
   @media (max-width: 900px) {
     .gb__cols { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .gb__scroll { max-height: 70vh; }
+    .gb-replies { padding-left: 20px; }
   }
 </style>

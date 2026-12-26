@@ -34,7 +34,12 @@ const res = await handlePost(Astro, {
     return st === 'hidden' ? 'Скрыто, на сайте его больше нет' : 'Комментарий снова на сайте';
   },
   async delete(f) {
-    await env.DB.prepare(`DELETE FROM guestbook WHERE id = ?`).bind(String(f.get('id') ?? '')).run();
+    // вместе с ответами под ним и их лайками
+    const id = String(f.get('id') ?? '');
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM guestbook_likes WHERE entry_id IN (SELECT id FROM guestbook WHERE id = ?1 OR parent_id = ?1)`).bind(id),
+      env.DB.prepare(`DELETE FROM guestbook WHERE id = ?1 OR parent_id = ?1`).bind(id),
+    ]);
     return { text: 'Комментарий удалён', to: url() };
   },
   async config(f) {
@@ -44,10 +49,11 @@ const res = await handlePost(Astro, {
 });
 if (res) return res;
 
-const { entries, more } = await listEntries(page, true);
+const { entries, more } = await listEntries(page);
 const cfg = await getGbConfig(true);
 const selId = Astro.url.searchParams.get('id');
 const sel = selId ? await getRow(selId) : null;
+const selParent = sel?.parent_id ? await getRow(sel.parent_id) : null;
 ---
 
 <AdminLayout title="Комментарии" active="guestbook" subtitle="Комментарии с главной появляются на сайте сразу. Здесь можно ответить, скрыть или удалить.">
@@ -60,7 +66,7 @@ const sel = selId ? await getRow(selId) : null;
           <span class="adm-row__main">
             <span class="md-title-small">{e.name}</span>
             <span class="adm-row__sub gb-cut">{e.text}</span>
-            <span class="adm-row__sub">{fmtDateTime(e.created_at)}{e.reply ? ' • есть ответ' : ''}</span>
+            <span class="adm-row__sub">{fmtDateTime(e.created_at)}{e.parent_id ? ` • ответ для ${e.parent_name ?? 'удалённого'}` : ''} • лайков {e.likes} • просмотров {e.views}{e.reply ? ' • есть ответ' : ''}</span>
           </span>
           {e.status === 'hidden' && <span class="adm-pill">Скрыт</span>}
         </a>
@@ -82,12 +88,13 @@ const sel = selId ? await getRow(selId) : null;
             <h2>{sel.name}</h2>
             {sel.status === 'hidden' && <span class="adm-pill">Скрыт</span>}
           </div>
+          {selParent && <p class="adm-row__sub">Ответ на комментарий {selParent.name}: {selParent.text}</p>}
           <p class="gb-full">{sel.text}</p>
           <label class="adm-field" style="margin-top:8px"><span>Ответ от Murkas</span><textarea name="reply" rows="3" maxlength={GB.reply} placeholder="Пусто - без ответа">{sel.reply ?? ''}</textarea></label>
           <div class="adm-actions">
             <button class="md-btn md-btn--filled" name="_action" value="reply">{sel.reply ? 'Сохранить' : 'Ответить'}</button>
             {sel.status === 'visible' ? <button class="md-btn md-btn--text" name="_action" value="status:hidden">Скрыть</button> : <button class="md-btn md-btn--text" name="_action" value="status:visible">Вернуть</button>}
-            <button class="md-btn md-btn--text" name="_action" value="delete" data-confirm="Удалить комментарий насовсем? Если просто убрать с сайта, хватит «Скрыть».">Удалить</button>
+            <button class="md-btn md-btn--text" name="_action" value="delete" data-confirm="Удалить комментарий и ответы под ним насовсем? Если просто убрать с сайта, хватит «Скрыть».">Удалить</button>
           </div>
         </form>
       )}

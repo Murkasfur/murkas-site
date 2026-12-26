@@ -77,7 +77,8 @@
     target ? snap() : follow();
   });
   document.addEventListener('mouseleave', () => root.classList.remove('cursor-visible'));
-  window.addEventListener('scroll', () => (target ? snap() : follow()), { passive: true });
+  // capture: листаться может не только страница, но и рамка внутри неё (лента комментариев)
+  window.addEventListener('scroll', () => (target ? snap() : follow()), { passive: true, capture: true });
   window.addEventListener('mousedown', () => root.classList.add('cursor-down'));
   window.addEventListener('mouseup', () => root.classList.remove('cursor-down'));
 </script>
