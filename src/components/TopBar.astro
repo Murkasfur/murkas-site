@@ -14,10 +14,11 @@ const { lang, active } = Astro.props;
 const t = useTranslations(lang);
 
 // Главная - это логотип, фурсьюты открываются из «Персонажей», портфолио - в подвале.
-// Порядок плиток берётся из админки: первая - большая
+// Большая плитка - всегда «Персонажи» (как в макете), остальные идут в порядке из админки
 const icons = { characters: 'person', posts: 'article', events: 'place', photos: 'photo_camera', arts: 'palette' } as const;
 type TileKey = keyof typeof icons;
-const tiles = orderedPages(Astro.locals.settings ?? defaultSettings()).filter((p) => p.key in icons) as { key: TileKey; path: string }[];
+const tiles = orderedPages(Astro.locals.settings ?? defaultSettings()).filter((p) => p.key in icons)
+  .sort((a, b) => Number(b.key === 'characters') - Number(a.key === 'characters')) as { key: TileKey; path: string }[];
 const current = active === 'fursuits' ? 'characters' : active;
 ---
 
@@ -78,6 +79,8 @@ const current = active === 'fursuits' ? 'characters' : active;
   const closer = menu.querySelector<HTMLButtonElement>('[data-menu-close]')!;
   const setOpen = (open: boolean) => {
     if (menu.hidden !== open) return;
+    // крестик встаёт ровно туда, где была кнопка «Меню», и после прокрутки тоже
+    if (open) menu.style.setProperty('--head-top', `${document.querySelector('.topbar')!.getBoundingClientRect().top}px`);
     menu.hidden = !open;
     opener.setAttribute('aria-expanded', String(open));
     document.documentElement.classList.toggle('menu-open', open);
@@ -109,6 +112,8 @@ const current = active === 'fursuits' ? 'characters' : active;
     background: var(--md-surface-container-lowest);
     box-shadow: 0 6px 16px rgb(0 0 0 / 0.06);
   }
+  /* шапка меню повторяет отступы панели: «Murkas» и кнопка не прыгают при открытии */
+  .menu__head { padding: 8px 12px 8px 24px; border: 1px solid transparent; }
   .brand { text-decoration: none; color: var(--md-on-surface); }
   .actions { display: flex; align-items: center; gap: 8px; }
   .menu-btn {
@@ -143,7 +148,7 @@ const current = active === 'fursuits' ? 'characters' : active;
     gap: 24px;
     min-height: 100%;
     box-sizing: border-box;
-    padding-block: 40px;
+    padding-block: var(--head-top, 40px) 40px;
   }
   .menu nav { flex: 1; display: flex; }
   .tiles {
@@ -157,7 +162,8 @@ const current = active === 'fursuits' ? 'characters' : active;
     padding: 0;
     list-style: none;
   }
-  .tiles li { display: flex; min-width: 0; }
+  /* размер подписи и поля зависят от ширины самой плитки: «Персонажи» не должны из неё вылезать */
+  .tiles li { display: flex; min-width: 0; container-type: inline-size; }
   .tiles li:first-child { grid-row: span 2; }
   .tile {
     flex: 1;
@@ -167,7 +173,7 @@ const current = active === 'fursuits' ? 'characters' : active;
     align-items: flex-start;
     gap: 8px;
     min-width: 0;
-    padding: 32px;
+    padding: clamp(16px, 10cqi, 32px);
     border-radius: 32px;
     text-decoration: none;
     transition: border-radius 0.2s var(--ease), filter 0.15s;
@@ -175,8 +181,8 @@ const current = active === 'fursuits' ? 'characters' : active;
   .tile:hover { border-radius: 56px; filter: brightness(1.05); }
   .tile:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 3px; }
   .tile[aria-current='page'] { box-shadow: inset 0 0 0 4px currentColor; }
-  .tile__name { font-size: 36px; font-weight: 700; line-height: 1.15; }
-  li:first-child .tile__name { font-size: 56px; }
+  .tile__name { font-size: clamp(18px, 13cqi, 36px); font-weight: 700; line-height: 1.15; }
+  li:first-child .tile__name { font-size: clamp(32px, 13cqi, 56px); }
   .tile--characters { background: var(--md-primary-container); color: var(--md-on-primary-container); }
   .tile--events { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
   .tile--photos { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
@@ -190,19 +196,18 @@ const current = active === 'fursuits' ? 'characters' : active;
   :global(html.menu-open) .menu { view-transition-name: menu; }
 
   @media (max-width: 800px) {
-    .menu__inner { padding-block: 8px 24px; gap: 12px; }
+    .menu__inner { padding-block: var(--head-top, 8px) 24px; gap: 12px; }
     .tiles { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(200px, 1.4fr) repeat(2, minmax(140px, 1fr)); gap: 12px; }
     .tiles li:first-child { grid-row: auto; grid-column: span 2; }
-    .tile { gap: 4px; padding: 20px; border-radius: 24px; }
+    .tile { gap: 4px; border-radius: 24px; }
     .tile:hover { border-radius: 24px; }
-    .tile__name { font-size: 22px; overflow-wrap: anywhere; }
-    li:first-child .tile__name { font-size: 36px; }
   }
   @media (max-width: 600px) {
     /* на телефоне у шапки нет рамки, поэтому под ней заливка */
     .topbar-wrap { top: 0; padding-top: 8px; background: var(--md-surface); }
     .topbar, .menu__head { min-height: 56px; }
     .topbar { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+    .menu__head { padding: 0; border: 0; }
     .brand { font-size: 22px; }
   }
   @keyframes menu-in { from { opacity: 0; } }
