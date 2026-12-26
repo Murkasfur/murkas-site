@@ -1,0 +1,98 @@
+---
+// Фон: сезонная тема сайта. По календарю сама или вручную, сколько частиц, что будет дальше.
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { env } from 'cloudflare:workers';
+import { handlePost, str, oneOf, torontoToday, fmtDay } from '../../lib/admin/kit';
+import { loadBackdrop, saveBackdrop } from '../../lib/backdrop';
+import { DENSITIES, THEMES, manualActive, resolveTheme, themeCalendar, themeKeys, type DateRow, type Density } from '../../lib/backdrop-core';
+
+export const prerender = false;
+
+const DENSITY_RU: Record<Density, string> = { low: 'Мало', mid: 'Средне', high: 'Много' };
+const MODES = ['auto', ...themeKeys, 'off'] as const;
+
+const res = await handlePost(Astro, {
+  async save(f) {
+    const mode = oneOf(str(f, 'mode', 20), MODES) ?? 'auto';
+    const until = mode === 'auto' ? null : str(f, 'until', 10);
+    if (until && (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until < torontoToday())) return { ok: false, text: 'Этот день уже прошёл' };
+    await saveBackdrop({ mode, until, density: oneOf(str(f, 'density', 10), DENSITIES) ?? 'mid' });
+    return 'Сохранило, на сайте в течение пары минут';
+  },
+});
+if (res) return res;
+
+const today = torontoToday();
+const s = await loadBackdrop();
+const dates = (await env.DB.prepare(`SELECT month, day, icon FROM special_dates WHERE day IS NOT NULL`).all<DateRow>()).results;
+const mode = manualActive(s, today) ? s.mode : 'auto';
+const now = resolveTheme(today, s, dates);
+const calendar = themeCalendar(today, dates);
+const range = (a: string, b: string) => (a === b ? fmtDay(a) : `${fmtDay(a)} - ${fmtDay(b)}`);
+---
+
+<AdminLayout title="Фон" active="backdrop" subtitle="Фигуры Material 3 позади страниц: снег, листья и праздники. Портфолио не затрагивает.">
+  <a slot="actions" class="md-btn md-btn--outlined" href="/" target="_blank" rel="noopener"><Icon name="open_in_new" size={20} />Открыть сайт</a>
+
+  <div class="adm-split">
+    <form method="post" class="adm-card adm-form" style="gap:20px">
+      <input type="hidden" name="_action" value="save" />
+      <div class="adm-card__head">
+        <h2>Сейчас: {now ? THEMES[now].ru : 'выключен'}</h2>
+        <span class="adm-sub">{now ? THEMES[now].about : 'обычный ровный цвет'}</span>
+      </div>
+
+      <div class="bd-group">
+        <span class="adm-label">Тема</span>
+        <div class="adm-chips">
+          <label class="adm-chip"><input type="radio" name="mode" value="auto" checked={mode === 'auto'} />По календарю</label>
+          {themeKeys.map((k) => (
+            <label class="adm-chip"><input type="radio" name="mode" value={k} checked={mode === k} />{THEMES[k].ru}</label>
+          ))}
+          <label class="adm-chip"><input type="radio" name="mode" value="off" checked={mode === 'off'} />Выключить</label>
+        </div>
+      </div>
+
+      <label class="adm-field">
+        <span>Последний день ручной темы</span>
+        <input class="adm-input" type="date" name="until" min={today} value={mode === 'auto' ? '' : s.until ?? ''} />
+        <small>Потом фон сам вернётся к календарю. Пусто - пока не переключишь</small>
+      </label>
+
+      <div class="bd-group">
+        <span class="adm-label">Сколько мелких фигур</span>
+        <div class="adm-chips">
+          {DENSITIES.map((d) => (
+            <label class="adm-chip"><input type="radio" name="density" value={d} checked={s.density === d} />{DENSITY_RU[d]}</label>
+          ))}
+        </div>
+      </div>
+
+      <div class="adm-actions adm-actions--end">
+        <button class="md-btn md-btn--filled">Сохранить</button>
+      </div>
+    </form>
+
+    <aside class="adm-card" style="gap:12px">
+      <h2>Календарь на год</h2>
+      <p class="adm-sub">Праздники берутся из <a href="/admin/dates">важных дат</a> по иконке: торт, звезда и праздник - конфетти, сердце - сердечки, луна - Хэллоуин, ёлка - Новый год. Пока ты на ивенте, к теме добавляются лапки.</p>
+      <div class="adm-list">
+        {calendar.map((c) => (
+          <a class="adm-row" href={`/?backdrop=${c.theme}`} target="_blank" rel="noopener" title="Посмотреть на сайте">
+            <span class="adm-row__main">
+              <b>{THEMES[c.theme].ru}</b>
+              <small>{range(c.from, c.to)}</small>
+            </span>
+            <Icon name="open_in_new" size={20} />
+          </a>
+        ))}
+      </div>
+    </aside>
+  </div>
+</AdminLayout>
+
+<style>
+  .bd-group { display: grid; gap: 10px; }
+  .adm-row { color: inherit; text-decoration: none; }
+</style>

@@ -1,0 +1,105 @@
+---
+// Сезонный фон позади страницы по Material 3: фигуры и цвета из Murkas M3 Kit
+// (макет: Figma, секция «11 · Фон (сайт)»). Крупные фигуры у краёв и мелкие, которые падают.
+// Тему на сегодня выбирает src/lib/backdrop.ts, рисует src/scripts/backdrop.ts,
+// ручной выбор - в админке «Фон», у посетителя есть выключатель в настройках сайта.
+// Посмотреть любую тему: ?backdrop=halloween (и &paws=1 - как во время ивента).
+import { getBackdrop } from '../lib/backdrop';
+import { isTheme } from '../lib/backdrop-core';
+import { M3_SHAPES } from '../data/m3-shapes';
+
+const now = await getBackdrop();
+const q = Astro.url.searchParams;
+const preview = q.get('backdrop');
+const theme = isTheme(preview) ? preview : now.theme;
+const paws = isTheme(preview) ? q.get('paws') === '1' : now.paws;
+// Гирлянда: фигуры кита по кругу
+const BULBS = 25;
+const KINDS = ['gem', 'circle', 'heart', 'sunny'] as const;
+---
+
+{
+  theme && (
+    <div class="backdrop" aria-hidden="true">
+      <canvas data-backdrop-canvas data-season={theme} data-paws={paws ? '1' : undefined} data-density={now.density} />
+    </div>
+  )
+}
+{
+  theme === 'newyear' && (
+    <div class="garland" aria-hidden="true">
+      {Array.from({ length: BULBS }, (_, i) => (
+        <svg viewBox="0 0 380 380" style={`--i:${i}`}><path d={M3_SHAPES[KINDS[i % KINDS.length]]} /></svg>
+      ))}
+    </div>
+  )
+}
+
+<script>
+  import { startBackdrop } from '../scripts/backdrop';
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-backdrop-canvas]');
+  if (canvas) startBackdrop(canvas);
+</script>
+
+<style>
+  /* Цвет страницы остаётся на <html>, а body прозрачный - иначе он закрыл бы слой с z-index: -1 */
+  :global(body) { background: none; }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    view-transition-name: backdrop;
+  }
+  .backdrop canvas { display: block; width: 100%; height: 100%; }
+
+  /* Гирлянда над навбаром: фигуры кита по очереди подрастают */
+  .garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: -1;
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px 0;
+    height: 34px;
+    pointer-events: none;
+  }
+  .garland::before {
+    content: '';
+    position: absolute;
+    inset: 6px 0 auto;
+    border-top: 2px solid var(--md-outline-variant);
+  }
+  .garland svg {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    fill: var(--c);
+    transform-origin: 50% 10%;
+    animation: bulb 3.2s var(--ease) calc(var(--i) * -0.8s) infinite;
+  }
+  .garland svg:nth-child(4n + 1) { --c: var(--md-primary); }
+  .garland svg:nth-child(4n + 2) { --c: var(--md-tertiary-container); }
+  .garland svg:nth-child(4n + 3) { --c: var(--md-primary-fixed-dim); }
+  .garland svg:nth-child(4n) { --c: var(--md-secondary-container); }
+  @keyframes bulb {
+    0%, 50%, 100% { transform: scale(0.8); }
+    15%, 35% { transform: scale(1.1); }
+  }
+  :global([data-motion='reduce']) .garland svg { animation: none; }
+
+  :global([data-backdrop='off']) .backdrop,
+  :global([data-backdrop='off']) .garland { display: none; }
+
+  /* Телефон: навбар стоит у самого верха, для гирлянды места нет */
+  @media (max-width: 600px) { .garland { display: none; } }
+  @media print { .backdrop, .garland { display: none; } }
+
+  /* Переход между страницами: фон не мигает, фигуры продолжают лететь */
+  :global(::view-transition-group(backdrop)) { animation: none; z-index: -1; }
+  :global(::view-transition-old(backdrop)) { display: none; }
+  :global(::view-transition-new(backdrop)) { animation: none; }
+</style>

@@ -74,6 +74,14 @@ const modes = [
 
   <div class="row">
     <span class="row__text">
+      <span class="md-body-large" id="backdrop-label">{t('settings.backdrop')}</span>
+      <span class="md-body-medium muted">{t('settings.backdropHint')}</span>
+    </span>
+    <button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="backdrop-label" data-backdrop-switch></button>
+  </div>
+
+  <div class="row">
+    <span class="row__text">
       <span class="md-body-large" id="nope-label">{t('settings.nope')}</span>
       <span class="md-body-medium muted" data-nope-hint data-msgs={t('settings.nopeMsgs')}>{t('settings.nopeHint')}</span>
     </span>
@@ -96,7 +104,7 @@ const modes = [
   const root = document.documentElement;
   const media = window.matchMedia('(prefers-color-scheme: dark)');
 
-  type Prefs = { mode?: string; motion?: string; sound?: string; character?: string };
+  type Prefs = { mode?: string; motion?: string; sound?: string; backdrop?: string; character?: string };
   const read = (): Prefs => {
     try {
       return JSON.parse(localStorage.getItem(KEY) || '{}') || {};
@@ -149,6 +157,17 @@ const modes = [
     (on) => {
       root.dataset.motion = on ? 'reduce' : 'full';
       save({ motion: on ? 'reduce' : 'full' });
+    },
+  );
+
+  // Сезонный фон: снег, листья и т.п. (components/Backdrop.astro)
+  bindSwitch(
+    '[data-backdrop-switch]',
+    () => root.dataset.backdrop !== 'off',
+    (on) => {
+      if (on) delete root.dataset.backdrop;
+      else root.dataset.backdrop = 'off';
+      save({ backdrop: on ? 'on' : 'off' });
     },
   );
 

@@ -10,6 +10,7 @@ import SettingsSheet from './SettingsSheet.astro';
 import Cursor from './Cursor.astro';
 import Konami from './Konami.astro';
 import Hits from './Hits.astro';
+import Backdrop from './Backdrop.astro';
 import { useTranslations, localizePath, type Lang } from '../i18n/ui';
 import { site, type PageKey } from '../data/site';
 
@@ -42,6 +43,7 @@ const t = useTranslations(lang);
     <PageTransitions />
   </head>
   <body>
+    {!immersive && <Backdrop />}
     <div class="shell">
       {
         bare ? (

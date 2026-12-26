@@ -23,5 +23,6 @@
     var motion = saved.motion === 'reduce' || saved.motion === 'full' ? saved.motion : 'auto';
     var reduce = motion === 'reduce' || (motion === 'auto' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     root.dataset.motion = reduce ? 'reduce' : 'full';
+    if (saved.backdrop === 'off') root.dataset.backdrop = 'off';
   })();
 </script>
