@@ -259,6 +259,18 @@ export async function translate(cfg: StudioConfig, p: PostRow, note?: string | n
   return deepseek(cfg, sys, user);
 }
 
+/** Перевести короткие подписи (вишлист) на английский, порядок строк сохраняется */
+export async function translateLabels(cfg: StudioConfig, labels: string[]): Promise<string[]> {
+  const sys = [
+    'Переведи подписи к вещам из вишлиста на английский: коротко и естественно. Бренды и модели не переводи. То, что уже на английском, оставь как есть.',
+    'На входе JSON-массив строк. Ответ строго JSON: {"items": ["..."]}, столько же строк в том же порядке.',
+    cfg.glossary ? `Глоссарий:\n${cfg.glossary}` : '',
+  ].filter(Boolean).join('\n\n');
+  const out = JSON.parse(await deepseek(cfg, sys, JSON.stringify(labels), true)) as { items?: unknown };
+  if (!Array.isArray(out.items) || out.items.length !== labels.length) throw new Error('Перевод не получился, попробуй ещё раз');
+  return out.items.map(String);
+}
+
 /** Сократить текст под лимит платформы */
 export async function shorten(cfg: StudioConfig, text: string, limit: number, lang: Lang) {
   const sys = [
