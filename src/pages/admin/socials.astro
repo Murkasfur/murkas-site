@@ -1,0 +1,210 @@
+---
+// Соцсети: карточка на главной и окно «Все ссылки». Хранятся в KV (src/lib/socials.ts).
+// Иконка, название и ник подставляются по ссылке из заготовок src/lib/socials-core.ts.
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import Icon from '../../components/Icon.astro';
+import { handlePost, str, oneOf } from '../../lib/admin/kit';
+import { getAllSocials, saveSocials } from '../../lib/socials';
+import { PRESETS, PLACES, MAX_SOCIALS, MAX_HOME, cleanSocial, resolveTarget, type Place, type Social } from '../../lib/socials-core';
+
+export const prerender = false;
+
+const PLACE_RU: Record<Place, string> = { home: 'На главной', list: 'Все ссылки', off: 'Скрыта' };
+
+const res = await handlePost(Astro, {
+  async save(f, id) {
+    const items = await getAllSocials(true);
+    const t = resolveTarget(str(f, 'value', 500) ?? '', str(f, 'icon', 30));
+    if (!t) return { ok: false, text: 'Нужна ссылка на профиль или ник (для ника выбери иконку площадки)' };
+    const item = cleanSocial({ ...t, label: str(f, 'label', 30) ?? t.label, handle: str(f, 'handle', 80) ?? t.handle, place: oneOf(str(f, 'place', 10), PLACES) ?? 'home', id });
+    if (!item) return { ok: false, text: 'Не получилось разобрать ссылку' };
+    const at = items.findIndex((x) => x.id === id);
+    if (at >= 0) items[at] = item;
+    else {
+      if (id !== 'new') return { ok: false, text: 'Этой соцсети уже нет в списке' };
+      if (items.length >= MAX_SOCIALS) return { ok: false, text: `Больше ${MAX_SOCIALS} ссылок не помещается` };
+      item.id = crypto.randomUUID().slice(0, 8);
+      items.push(item);
+    }
+    await saveSocials(items);
+    return `${item.label}: ${at >= 0 ? 'сохранено' : 'добавлено'}, на сайте в течение минуты`;
+  },
+  async order(f) {
+    const ids = (str(f, 'order', 2000) ?? '').split(',');
+    const items = await getAllSocials(true);
+    // чего нет в присланном порядке (добавили в другой вкладке), остаётся в конце
+    const pos = (x: Social) => (ids.includes(x.id) ? ids.indexOf(x.id) : ids.length);
+    await saveSocials(items.sort((a, b) => pos(a) - pos(b)));
+    return 'Порядок обновлён, на сайте в течение минуты';
+  },
+  async del(_f, id) {
+    const items = await getAllSocials(true);
+    await saveSocials(items.filter((x) => x.id !== id));
+    return 'Соцсеть удалена';
+  },
+});
+if (res) return res;
+
+const items = await getAllSocials(true);
+const onHome = items.filter((x) => x.place === 'home');
+const extra = new Set(onHome.slice(MAX_HOME).map((x) => x.id));
+const blank = { id: 'new', icon: '', label: '', handle: '', place: onHome.length < MAX_HOME ? 'home' : 'list' };
+const forms: ((Social | typeof blank) & { href?: string; copy?: string })[] = [blank, ...items];
+---
+
+<AdminLayout title="Соцсети" active="socials" subtitle="Карточка на главной и окно «Все ссылки»">
+  <a slot="actions" class="md-btn md-btn--filled" href="#new" data-open-new><Icon name="add" />Добавить</a>
+
+  <!-- все иконки один раз, скрипт ниже раскладывает их копии по формам -->
+  <div hidden>
+    {PRESETS.map((p) => <span data-glyph={p.icon}><Icon name={p.icon} /></span>)}
+  </div>
+
+  <section class="adm-card so">
+    <div class="adm-card__head">
+      <div>
+        <h2>Мои ссылки</h2>
+        <p class="adm-sub">Перетащи за точки, чтобы поменять порядок. На главной помещается {MAX_HOME}, сейчас {onHome.length}</p>
+      </div>
+    </div>
+    <form method="post" data-order><input type="hidden" name="_action" value="order" /><input type="hidden" name="order" /></form>
+
+    <div class="so-list" data-list>
+      {forms.map((it) => {
+        const isNew = it.id === 'new';
+        return (
+          <details class:list={['so-item', { 'is-new': isNew }]} id={isNew ? 'new' : undefined} data-key={isNew ? undefined : it.id}>
+            <summary class="so-row">
+              {isNew ? (
+                <span class="adm-row__main"><b>Новая соцсеть</b></span>
+              ) : (
+                <>
+                  <span class="adm-drag" data-drag title="Перетащи, чтобы поменять порядок"><Icon name="drag_indicator" size={20} /></span>
+                  <span class="so-ico"><Icon name={(it as Social).icon} size={22} /></span>
+                  <span class="adm-row__main"><b>{it.label}</b><small>{it.handle}{it.copy ? ' • ник копируется' : ''}</small></span>
+                  <span class:list={['adm-pill', 'is-white', { 'so-off': it.place === 'off' }]}>{extra.has(it.id) ? 'Не поместилась' : PLACE_RU[it.place as Place]}</span>
+                  <span class="adm-iconbtn"><Icon name="edit" size={22} /></span>
+                </>
+              )}
+            </summary>
+            <form method="post" class="so-edit" data-edit>
+              <label class="adm-field">
+                <span>Ссылка или ник</span>
+                <input class="adm-input" name="value" maxlength="500" required value={it.href?.replace(/^mailto:/, '') ?? it.copy ?? ''} placeholder="https://github.com/Murkasfur" autocomplete="off" />
+                <small>Вставь ссылку - остальное заполнится само. Если это ник, выбери площадку ниже</small>
+              </label>
+              <div class="so-icons" role="radiogroup" aria-label="Иконка">
+                {PRESETS.map((p) => (
+                  <label class="so-pick" title={p.label}>
+                    <input type="radio" name="icon" value={p.icon} checked={it.icon === p.icon} aria-label={p.label} />
+                    <span data-use={p.icon}></span>
+                  </label>
+                ))}
+              </div>
+              <div class="adm-fields">
+                <label class="adm-field"><span>Название</span><input class="adm-input" name="label" maxlength="30" value={it.label} placeholder="Само по иконке" /></label>
+                <label class="adm-field"><span>Подпись</span><input class="adm-input" name="handle" maxlength="80" value={it.handle} placeholder="Сама из ссылки" /></label>
+                <label class="adm-field"><span>Где показывать</span>
+                  <select name="place">
+                    <option value="home" selected={it.place === 'home'}>На главной и во «Все ссылки»</option>
+                    <option value="list" selected={it.place === 'list'}>Только во «Все ссылки»</option>
+                    <option value="off" selected={it.place === 'off'}>Скрыть</option>
+                  </select>
+                </label>
+              </div>
+              <div class="adm-actions adm-actions--end">
+                {!isNew && <button class="md-btn md-btn--text" name="_action" value={`del:${it.id}`} formnovalidate data-confirm={`Удалить ${it.label}?`}>Удалить</button>}
+                <button class="md-btn md-btn--filled" name="_action" value={`save:${it.id}`}>{isNew ? 'Добавить' : 'Сохранить'}</button>
+              </div>
+            </form>
+          </details>
+        );
+      })}
+      {!items.length && <div class="adm-empty">Ссылок пока нет</div>}
+    </div>
+  </section>
+
+  <style is:global>
+    .so-list { display: grid; gap: 12px; }
+    .so-item { border-radius: 12px; background: var(--md-surface-container-high); --fld-bg: var(--md-surface-container-high); }
+    .so-item .adm-input, .so-item select { background-color: var(--fld-bg); }
+    .so-item.is-new { --fld-bg: var(--md-surface-container-lowest); background: var(--fld-bg); border: 1px dashed var(--md-outline); }
+    .so-item.is-new:not([open]) { display: none; }
+    .so-item > summary { list-style: none; cursor: pointer; border-radius: 12px; }
+    .so-item > summary::-webkit-details-marker { display: none; }
+    .so-item > summary:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+    .so-row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 4px 12px 4px 16px; }
+    .so-ico { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--md-surface-container-lowest); }
+    .so-off { opacity: 0.6; }
+    .so-edit { display: grid; gap: 16px; padding: 12px 16px 16px; }
+    .so-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+    .so-pick { position: relative; display: grid; place-items: center; height: 44px; border-radius: 12px; cursor: pointer; color: var(--md-on-surface-variant); background: var(--md-surface-container-lowest); }
+    .is-new .so-pick { background: var(--md-surface-container-high); }
+    .so-pick input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+    .so-pick span { display: grid; pointer-events: none; }
+    .so-item .so-pick:hover { color: var(--md-on-surface); box-shadow: inset 0 0 0 1px var(--md-outline); }
+    .so-item .so-pick:has(input:checked) { background: var(--md-primary); color: var(--md-on-primary); }
+    .so-pick:has(input:focus-visible) { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+    @media (max-width: 600px) {
+      .so-row { gap: 10px; padding-left: 8px; }
+      .so-row .adm-row__main { min-width: 0; flex: 1 1 100px; }
+    }
+  </style>
+  <script>
+    import { sortable } from '../../lib/admin/sortable';
+    import { resolveTarget, presetOf } from '../../lib/socials-core';
+
+    // иконки в формы
+    document.querySelectorAll<HTMLElement>('[data-use]').forEach((el) => {
+      const svg = document.querySelector(`[data-glyph="${el.dataset.use}"] svg`);
+      if (svg) el.replaceChildren(svg.cloneNode(true));
+    });
+
+    // порядок сохраняется сразу после перетаскивания
+    const list = document.querySelector<HTMLElement>('[data-list]');
+    const order = document.querySelector<HTMLFormElement>('[data-order]');
+    if (list && order)
+      sortable(list, (keys) => {
+        order.querySelector<HTMLInputElement>('[name=order]')!.value = keys.join(',');
+        order.requestSubmit();
+      });
+    document.querySelectorAll('.so-item [data-drag]').forEach((h) => h.addEventListener('click', (e) => e.preventDefault()));
+
+    const openNew = () => {
+      const d = document.getElementById('new') as HTMLDetailsElement;
+      d.open = true;
+      d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      d.querySelector<HTMLInputElement>('[name=value]')?.focus();
+    };
+    document.querySelector('[data-open-new]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      openNew();
+    });
+    if (location.hash === '#new') openNew();
+
+    // ссылка -> иконка, название и подпись. То, что вписано руками, не трогаем
+    document.querySelectorAll<HTMLFormElement>('[data-edit]').forEach((form) => {
+      const field = (n: string) => form.querySelector<HTMLInputElement>(`[name=${n}]`)!;
+      const value = field('value');
+      const label = field('label');
+      const handle = field('handle');
+      const picked = () => form.querySelector<HTMLInputElement>('[name=icon]:checked');
+      let auto = { label: '', handle: '' };
+      const start = resolveTarget(value.value, picked()?.value);
+      if (start) auto = { label: start.label, handle: start.handle };
+      const fill = (byLink: boolean) => {
+        // по ссылке площадка важнее прошлого выбора; незнакомый домен выбор не сбивает
+        const found = byLink ? resolveTarget(value.value) : null;
+        const known = found && found.icon !== 'link' && found.icon !== 'mail';
+        const t = known ? found : resolveTarget(value.value, picked()?.value) ?? null;
+        const name = t?.label ?? presetOf(picked()?.value)?.label ?? '';
+        if (t) form.querySelector<HTMLInputElement>(`[name=icon][value="${t.icon}"]`)!.checked = true;
+        if (!label.value || label.value === auto.label) label.value = name;
+        if (!handle.value || handle.value === auto.handle) handle.value = t?.handle ?? '';
+        auto = { label: name, handle: t?.handle ?? '' };
+      };
+      value.addEventListener('input', () => fill(true));
+      form.querySelectorAll('[name=icon]').forEach((r) => r.addEventListener('change', () => fill(false)));
+    });
+  </script>
+</AdminLayout>
