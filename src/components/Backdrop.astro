@@ -1,0 +1,126 @@
+---
+// Сезонный фон позади страницы: мягкое цветное свечение + частицы (снег, листья, сердечки...).
+// Тему на сегодня выбирает src/lib/backdrop.ts, рисует src/scripts/backdrop.ts,
+// ручной выбор - в админке «Фон», у посетителя есть выключатель в настройках сайта.
+// Посмотреть любую тему: ?backdrop=halloween (и &paws=1 - как во время ивента).
+import { getBackdrop } from '../lib/backdrop';
+import { isTheme } from '../lib/backdrop-core';
+
+const now = await getBackdrop();
+const q = Astro.url.searchParams;
+const preview = q.get('backdrop');
+const theme = isTheme(preview) ? preview : now.theme;
+const paws = isTheme(preview) ? q.get('paws') === '1' : now.paws;
+const BULBS = 25;
+---
+
+{
+  theme && (
+    <div class="backdrop" data-season={theme} aria-hidden="true">
+      <canvas data-backdrop-canvas data-theme={theme} data-paws={paws ? '1' : undefined} data-density={now.density} />
+    </div>
+  )
+}
+{
+  theme === 'newyear' && (
+    <div class="garland" aria-hidden="true">
+      {Array.from({ length: BULBS }, (_, i) => <i style={`--i:${i}`} />)}
+    </div>
+  )
+}
+
+<script>
+  import { startBackdrop } from '../scripts/backdrop';
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-backdrop-canvas]');
+  if (canvas) startBackdrop(canvas);
+</script>
+
+<style>
+  /* Цвет страницы остаётся на <html>, а body прозрачный - иначе он закрыл бы слой с z-index: -1 */
+  :global(body) { background: none; }
+
+  .backdrop {
+    --a: transparent;
+    --b: transparent;
+    --glow: 20%;
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    view-transition-name: backdrop;
+    background:
+      radial-gradient(60vmax 45vmax at 8% -8%, color-mix(in srgb, var(--a) var(--glow), transparent), transparent 70%),
+      radial-gradient(60vmax 50vmax at 100% 105%, color-mix(in srgb, var(--b) var(--glow), transparent), transparent 70%);
+  }
+  .backdrop canvas { display: block; width: 100%; height: 100%; }
+  :global([data-mode='light']) .backdrop { --glow: 26%; }
+
+  .backdrop[data-season='winter'] { --a: #7fb4dc; --b: #b9a6e0; }
+  .backdrop[data-season='newyear'] { --a: #6fa8d8; --b: #e0506c; }
+  .backdrop[data-season='spring'] { --a: #f59ab0; --b: #a8d66a; }
+  .backdrop[data-season='summer'] { --a: #f2c64a; --b: #4fbf63; }
+  .backdrop[data-season='autumn'] { --a: #e08a3a; --b: #b8432c; }
+  .backdrop[data-season='valentine'] { --a: #f0708a; --b: #d64a8a; }
+  .backdrop[data-season='halloween'] { --a: #8a5cc4; --b: #f08a24; }
+  .backdrop[data-season='canada'] { --a: #ea5a6c; --b: #ea5a6c; }
+  .backdrop[data-season='party'] { --a: #e9a92a; --b: #4a9fd0; }
+
+  /* Гирлянда над навбаром: провод - волна, лампочки мигают по очереди */
+  .garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: -1;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 12px;
+    height: 34px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .garland::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0 auto;
+    border-top: 2px solid color-mix(in srgb, var(--md-on-surface) 30%, transparent);
+  }
+  .garland i {
+    position: relative;
+    width: 9px;
+    height: 14px;
+    margin-top: 8px;
+    border-radius: 45% 45% 50% 50% / 35% 35% 65% 65%;
+    background: var(--c);
+    box-shadow: 0 0 12px 2px color-mix(in srgb, var(--c) 65%, transparent);
+    animation: bulb 2.4s ease-in-out calc(var(--i) * -0.8s) infinite;
+  }
+  .garland i::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: -4px;
+    width: 5px;
+    height: 5px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--md-on-surface) 55%, var(--md-surface));
+  }
+  .garland i:nth-child(4n + 1) { --c: #e8405f; }
+  .garland i:nth-child(4n + 2) { --c: #f2b933; }
+  .garland i:nth-child(4n + 3) { --c: #36a54a; }
+  .garland i:nth-child(4n) { --c: #4a9fd0; }
+  @keyframes bulb { 50% { opacity: 0.35; } }
+  :global([data-motion='reduce']) .garland i { animation: none; }
+
+  :global([data-backdrop='off']) .backdrop,
+  :global([data-backdrop='off']) .garland { display: none; }
+
+  /* Телефон: навбар стоит у самого верха, для гирлянды места нет */
+  @media (max-width: 600px) { .garland { display: none; } }
+  @media print { .backdrop, .garland { display: none; } }
+
+  /* Переход между страницами: фон не мигает, частицы продолжают лететь */
+  :global(::view-transition-group(backdrop)) { animation: none; z-index: -1; }
+  :global(::view-transition-old(backdrop)) { display: none; }
+  :global(::view-transition-new(backdrop)) { animation: none; }
+</style>
