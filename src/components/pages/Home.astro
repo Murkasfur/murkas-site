@@ -13,10 +13,11 @@ import { computeNow } from '../../lib/now-core';
 import { getWeather, describe, deg } from '../../lib/weather';
 import { homeTiles } from '../../lib/media';
 import { defaultSettings } from '../../lib/settings-core';
-import { socials } from '../../data/site';
+import { site } from '../../data/site';
+import { getSocials } from '../../lib/socials';
 
 const { lang } = Astro.props as { lang: Lang };
-const [events, weather] = await Promise.all([getEvents(), getWeather()]);
+const [events, weather, socials] = await Promise.all([getEvents(), getWeather(), getSocials()]);
 const nowStatus = computeNow(
   new Date(),
   eventsForNow(events).map((e) => ({ ...e, title: { ru: loc(e.title, 'ru'), en: loc(e.title, 'en') } })),
@@ -38,7 +39,7 @@ const when = (e: EventItem) =>
   (e.start ? (e.end ? `${day(e.start)} - ${day(e.end)}` : day(e.start)) : `≈ ${loc(e.approx, lang)}`) + (e.startTime ? `, ${e.startTime}` : '');
 const statusKey = (e: EventItem) => `status.${e.status}` as UiKey;
 
-const telegram = socials.find((s) => s.key === 'telegram')!;
+const telegram = socials.find((s) => s.icon === 'telegram' && s.href);
 const heroImg = (Astro.locals.settings ?? defaultSettings()).hero;
 // «Мой вайб»: трек ставится ботом (/vibe). Без трека диск просто крутится
 const vibe = (Astro.locals.settings ?? defaultSettings()).vibe;
@@ -65,7 +66,7 @@ const tiles = await homeTiles((Astro.locals.settings ?? defaultSettings()).home,
             <p class="hero__about">{t('home.about1')}<br />{t('home.about2')}</p>
           </div>
           <div class="hero__actions">
-            <a class="hero-btn hero-btn--filled" href={telegram.href} target="_blank" rel="noopener">
+            <a class="hero-btn hero-btn--filled" href={telegram?.href ?? `mailto:${site.email}`} target="_blank" rel="noopener">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 20V4l19 8L3 20Zm2-3 11.85-5L5 7v3.5l6 1.5-6 1.5V17Z" /></svg>
               {t('home.write')}
             </a>
