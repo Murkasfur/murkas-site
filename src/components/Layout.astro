@@ -68,6 +68,7 @@ const t = useTranslations(lang);
       }
       <footer class="container footer md-body-small muted">
         <span>{t('footer.contact')}: <a href={`mailto:${site.email}`}>{site.email}</a></span>
+        <a href={localizePath('/portfolio', lang)}>{t('nav.portfolio')}</a>
         <span><a href={localizePath('/terminal', lang)} class="egg" tabindex="-1" aria-hidden="true">©</a> 2026 Murkas</span>
       </footer>
     </div>

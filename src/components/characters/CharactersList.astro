@@ -1,4 +1,5 @@
 ---
+import SuitsSwitch from './SuitsSwitch.astro';
 // «Персонажи» - список (Figma: 5 · Персонажи → «Персонажи · список» и мобильная версия)
 import Page from '../Page.astro';
 import Ico from './Ico.astro';
@@ -17,6 +18,7 @@ const chars = await listCharacters();
   <header class="ch-head">
     <h1 class="md-display-small">{t.charsTitle}</h1>
     <p class="md-body-large muted">{t.charsSubtitle}</p>
+    <SuitsSwitch lang={lang} active="characters" />
   </header>
 
   {chars.length === 0 ? (
