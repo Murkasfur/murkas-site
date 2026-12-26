@@ -106,7 +106,7 @@ async function saveImage(src: string): Promise<string | null> {
   return name;
 }
 
-export async function fetchMeta(link: string): Promise<GiftMeta> {
+export async function fetchMeta(link: string, wantImage = true): Promise<GiftMeta> {
   const out: GiftMeta = { title: titleFromUrl(link).slice(0, 120), image: null, price: null };
   try {
     const res = await fetch(link, { headers: { 'user-agent': UA, accept: 'text/html', 'accept-language': 'en-CA,en;q=0.9,ru;q=0.8' }, signal: AbortSignal.timeout(8000) });
@@ -119,7 +119,7 @@ export async function fetchMeta(link: string): Promise<GiftMeta> {
     // в разметке цена обычно машинная («34.990»), и только иногда как на витрине («$34.99»)
     const n = Math.round(Number(m.price) * 100);
     out.price = n > 0 && n <= MAX_CENTS ? n : parsePrice(m.price);
-    if (m.image) out.image = await saveImage(new URL(m.image, res.url || link).href).catch(() => null);
+    if (m.image && wantImage) out.image = await saveImage(new URL(m.image, res.url || link).href).catch(() => null);
   } catch (err) {
     console.error('gift meta failed', err);
   }

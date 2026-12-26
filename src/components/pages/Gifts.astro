@@ -27,6 +27,9 @@ const T = {
     dGive: 'Подаришь это?', dGiveText: '{t}. Для всех остальных он станет занятым. От меня это скрыто, чтобы остался сюрприз.',
     dChip: 'Скинуться', dChipText: '{t}. Осталось {left} из {p}. Это обещание, а не оплата: деньги сайт не принимает.',
     name: 'Как тебя зовут (необязательно)', nameHint: 'Имя видно, только если я открою сюрпризы', amount: 'Сколько, CAD', ok: 'Я подарю', okChip: 'Я в деле', cancel: 'Отмена',
+    contact: 'Telegram, если соберёшь деньги (необязательно)', contactHint: 'Увидят только те, кто тоже скинулся на эту вещь',
+    buys: 'Покупает', youBuy: 'Ты покупаешь. Остальные видят', trust: 'Переводи деньги только тому, кого знаешь', nobody: 'Пока никто не взялся купить', iBuy: 'Соберу я',
+    dOrg: 'Соберёшь деньги?', dOrgText: '{t}. Ты покупаешь подарок, а остальные переводят тебе. Твой Telegram увидят только те, кто скинулся на эту вещь.', okOrg: 'Соберу', orgDone: 'Записано: ты собираешь', eContact: 'Напиши ник в Telegram, например @murkas', eHasOrg: 'Кто-то уже взялся собрать деньги',
     dDone: 'Записано за тобой', dDoneText: 'Если передумаешь, зайди сюда с этого же браузера и нажми «Передумал». Или сохрани личную ссылку для отмены.', copy: 'Скопировать ссылку', copied: 'Ссылка скопирована', fine: 'Готово',
     dUndo: 'Освободить подарок?', dUndoText: 'Его снова сможет выбрать кто угодно.', keep: 'Оставить', free: 'Освободить', undone: 'Подарок снова свободен',
     dPick: 'Подари вот это', again: 'Крутить ещё', take: 'Беру', noPick: 'Под эти фильтры свободных подарков нет',
@@ -45,6 +48,9 @@ const T = {
     dGive: 'Gift this one?', dGiveText: '{t}. It will show as taken for everyone else. It stays hidden from me, so it is still a surprise.',
     dChip: 'Chip in', dChipText: '{t}. {left} of {p} left. This is a promise, not a payment: the site does not take money.',
     name: 'Your name (optional)', nameHint: 'I only see it if I open the surprises', amount: 'How much, CAD', ok: "I'll gift this", okChip: "I'm in", cancel: 'Cancel',
+    contact: 'Telegram, if you will collect the money (optional)', contactHint: 'Only people who chipped in on this gift will see it',
+    buys: 'Buying it', youBuy: 'You are buying it. Others see', trust: 'Only send money to someone you know', nobody: 'Nobody has offered to buy it yet', iBuy: "I'll collect",
+    dOrg: 'Collect the money?', dOrgText: '{t}. You buy the gift and the others send you their share. Only people who chipped in will see your Telegram.', okOrg: "I'll collect", orgDone: "Noted: you're collecting", eContact: 'Enter your Telegram username, like @murkas', eHasOrg: 'Someone is already collecting',
     dDone: "It's yours to give", dDoneText: 'If you change your mind, come back in this browser and press "Changed my mind". Or keep your personal cancel link.', copy: 'Copy link', copied: 'Link copied', fine: 'Done',
     dUndo: 'Release this gift?', dUndoText: 'Anyone will be able to pick it again.', keep: 'Keep it', free: 'Release', undone: 'The gift is free again',
     dPick: 'Give this one', again: 'Spin again', take: "I'll take it", noPick: 'No free gifts match these filters',
@@ -122,6 +128,11 @@ const payload = JSON.stringify({ gifts: live.map((g) => ({ id: g.id, name: g.nam
                 <div class="gf-raise">
                   <div class="gf-bar"><i /></div>
                   <span class="md-body-small muted" data-raise>{T.none}</span>
+                  <div class="gf-org md-body-small" data-org hidden>
+                    <p><span data-org-text /> <a data-org-link target="_blank" rel="noopener" hidden /></p>
+                    <p class="muted" data-org-trust hidden>{T.trust}</p>
+                    <button type="button" class="md-btn md-btn--text md-btn--sm" data-volunteer hidden>{T.iBuy}</button>
+                  </div>
                 </div>
               )}
               <div class="gf-actions">
@@ -162,9 +173,22 @@ const payload = JSON.stringify({ gifts: live.map((g) => ({ id: g.id, name: g.nam
       <p class="md-body-medium muted" id="gf-claim-text"></p>
       <label class="gf-field" id="gf-amount-field"><span class="md-label-medium">{T.amount}</span><input name="amount" inputmode="decimal" autocomplete="off" maxlength="12" /></label>
       <label class="gf-field"><span class="md-label-medium">{T.name}</span><input name="name" autocomplete="nickname" maxlength="60" /><small class="md-body-small muted">{T.nameHint}</small></label>
+      <label class="gf-field" id="gf-contact-field"><span class="md-label-medium">{T.contact}</span><input name="contact" autocomplete="off" autocapitalize="none" maxlength="64" placeholder="@username" /><small class="md-body-small muted">{T.contactHint}</small></label>
       <div class="dialog__actions">
         <button type="button" class="md-btn md-btn--text" data-close>{T.cancel}</button>
         <button type="submit" class="md-btn md-btn--filled" id="gf-claim-ok">{T.ok}</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="gf-org" aria-labelledby="gf-org-title">
+    <form class="dialog__inner" id="gf-org-form">
+      <h2 class="md-headline-small" id="gf-org-title">{T.dOrg}</h2>
+      <p class="md-body-medium muted" id="gf-org-text"></p>
+      <label class="gf-field"><span class="md-label-medium">Telegram</span><input name="contact" autocomplete="off" autocapitalize="none" maxlength="64" placeholder="@username" /><small class="md-body-small muted">{T.contactHint}</small></label>
+      <div class="dialog__actions">
+        <button type="button" class="md-btn md-btn--text" data-close>{T.cancel}</button>
+        <button type="submit" class="md-btn md-btn--filled" id="gf-org-ok">{T.okOrg}</button>
       </div>
     </form>
   </dialog>

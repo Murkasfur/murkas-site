@@ -13,6 +13,7 @@ import {
   type EventDraft, type EventRow, type Status,
 } from './events';
 import { charactersCommand, charText, charFile, charCallback, type CharState } from './characters';
+import { wantText, wantPhoto, wantDelete, WANT_HELP } from './wishlist';
 import { datesCommand, datesText, datesCallback, type DateState } from './dates';
 import { guestbookCallback } from './guestbook';
 
@@ -70,6 +71,9 @@ const HELP = `<b>Бот murkas.net</b> 🐾
 /events - список, нажми на ивент чтобы изменить
 /addevent - добавить новый
 /dates - важные даты: дни рождения и праздники
+
+<b>Вишлист</b>
+/want - добавить вещь: ссылка или пара слов. Ссылку или фото с подписью можно прислать и без команды
 
 <b>Загрузки</b>
 /pending - что ждёт проверки
@@ -277,7 +281,8 @@ async function onFile(env: Env, msg: Message) {
   const st = await getState(env, chat);
   if (st?.flow === 'char' || st?.flow === 'charNew') return charFile(env, msg, st);
   if (st?.flow === 'vibe' && st.field === 'cover') return onVibeCover(env, msg);
-  if (st?.flow !== 'hero') return send(env, chat, 'Чтобы поставить картинку в «Привет, это» на главной, сначала /hero. Обложку для «Мой вайб» - через /vibe');
+  if (!st && msg.caption) return wantPhoto(env, msg, msg.caption);
+  if (st?.flow !== 'hero') return send(env, chat, 'Чтобы поставить картинку в «Привет, это» на главной, сначала /hero. Обложку для «Мой вайб» - через /vibe. Для вишлиста добавь к фото подпись с названием');
   const file = msg.document ?? msg.photo![msg.photo!.length - 1]; // у фото последний размер - самый большой
   if ((file.file_size ?? 0) > 20 * 1024 * 1024) return send(env, chat, 'Больше 20 МБ - Telegram не даёт ботам такие скачивать. Пришли поменьше.');
   const bytes = await downloadFile(env, file.file_id);
@@ -488,6 +493,8 @@ async function onText(env: Env, msg: Message) {
         const [t, kb] = await vibeScreen(env);
         return send(env, chat, t, kb);
       }
+      case 'want':
+        return arg ? wantText(env, chat, text.slice(cmdRaw.length)) : send(env, chat, WANT_HELP);
       case 'hero': {
         const sets = await getSettings(env);
         await setState(env, chat, { flow: 'hero' });
@@ -523,7 +530,8 @@ async function onText(env: Env, msg: Message) {
   }
 
   const st = await getState(env, chat);
-  if (!st) return send(env, chat, 'Выбери, что сделать: /help');
+  // ссылка без всякого диалога - это «хочу вот это»
+  if (!st) return /https?:\/\/\S+/.test(text) ? wantText(env, chat, text) : send(env, chat, 'Выбери, что сделать: /help');
   if (st.flow === 'char' || st.flow === 'charNew') return charText(env, chat, st, text);
   if (st.flow === 'sd' || st.flow === 'sdNew') return datesText(env, chat, st, text);
 
@@ -695,6 +703,8 @@ async function onCallback(env: Env, cb: CallbackQuery) {
   if (kind === 'gb') return guestbookCallback(env, cb);
 
   switch (kind) {
+    case 'wx':
+      return wantDelete(env, cb, a);
     case 'x':
       await clearState(env, chat);
       await answer(env, cb, 'Отменило');

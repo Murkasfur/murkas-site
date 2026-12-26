@@ -52,3 +52,10 @@
   #gf-pick { width: 100%; }
   .gf-grid { gap: 12px; }
 }
+
+.gf-org { display: grid; gap: 2px; justify-items: start; }
+.gf-org[hidden], .gf-org [hidden] { display: none; }
+.gf-org p { margin: 0; }
+.gf-org a { color: var(--md-primary); font-weight: 600; }
+.gf-org .md-btn { margin-left: -12px; }
+.gf-slot [data-org] { display: none; }
